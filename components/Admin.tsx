@@ -29,7 +29,7 @@ type State = {
 type Tab = 'live' | 'queues' | 'scores' | 'links';
 type Msg = { text: string; bad?: boolean };
 
-const STATUS: Record<TeamStatus, string> = { current: 'NOW', next: 'NEXT', waiting: '', absent: 'ABSENT', done: '✓' };
+const STATUS: Record<TeamStatus, string> = { current: 'NOW', next: 'NEXT', waiting: '', absent: 'ABSENT', noshow: 'NO-SHOW', done: '✓' };
 const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 async function call(url: string, body?: unknown) {
@@ -287,7 +287,7 @@ function TeamTile({ t, index, count, panels, panelId, busy, marker, onMove, onSe
       onDragOver={(e) => { if (!isTeamDrag(e)) return; e.preventDefault(); e.stopPropagation(); onDragOver(side(e)); }}
       onDrop={(e) => { const id = e.dataTransfer.getData(DRAG_TYPE); if (!id) return; e.preventDefault(); e.stopPropagation(); onDrop(side(e), id); }}
       title="Drag to reorder, or onto another panel"
-      className={`relative flex cursor-grab flex-col border-[3px] border-ink bg-field active:cursor-grabbing ${t.status === 'done' || t.status === 'absent' ? 'opacity-55' : ''} ${ring}`}>
+      className={`relative flex cursor-grab flex-col border-[3px] border-ink bg-field active:cursor-grabbing ${t.status === 'done' || t.status === 'absent' || t.status === 'noshow' ? 'opacity-55' : ''} ${ring}`}>
       {marker && <span className={`pointer-events-none absolute inset-y-0 w-1.5 bg-blue ${marker === 'before' ? '-left-[7px]' : '-right-[7px]'}`} />}
       <div className="flex items-center justify-between px-1.5 pt-1 text-[10px] font-bold opacity-60">
         <span>#{index + 1}</span>

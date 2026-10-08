@@ -8,7 +8,7 @@ import { drivePreview, trackStyle } from '@/lib/tracks';
 import { weightedTotal } from '@/lib/score';
 import type { Criterion, Link, Member, Round1, Score, Team, TeamStatus, Track } from '@/lib/types';
 
-type QueueRow = { id: string; name: string; track: string; status: TeamStatus; total: number | null };
+type QueueRow = { id: string; name: string; track: string; status: TeamStatus; total: number | null; absences: number };
 type PanelData = {
   evaluator: string;
   panel: { id: string; name: string; venue: string; open: boolean };
@@ -29,9 +29,10 @@ const STATUS_STYLE: Record<TeamStatus, string> = {
   next: 'bg-mustard',
   waiting: 'bg-paper',
   absent: 'bg-paper opacity-50 line-through',
+  noshow: 'bg-paper opacity-40 line-through',
   done: 'bg-sage/60',
 };
-const STATUS_LABEL: Record<TeamStatus, string> = { current: 'Now', next: 'Next', waiting: '', absent: 'Absent', done: '✓' };
+const STATUS_LABEL: Record<TeamStatus, string> = { current: 'Now', next: 'Next', waiting: '', absent: 'Absent', noshow: 'No-show', done: '✓' };
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { cache: 'no-store', ...init });
@@ -129,8 +130,10 @@ export function Dashboard() {
     if (!team) return;
     try {
       await api('/api/queue', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ teamId: team.team.id, action }) });
-      setToast({ text: action === 'ABSENT' ? `${team.team.id} moved to the back of the queue` : `${team.team.id} is back in the queue` });
       const p = await loadPanel();
+      const now = p?.queue.find((q) => q.id === team.team.id)?.status;
+      setToast({ text: action === 'RETURN' ? `${team.team.id} is back in the queue`
+        : now === 'noshow' ? `${team.team.id} absent again: marked no-show` : `${team.team.id} moved to the end of the queue (called again at the end)` });
       if (action === 'ABSENT' && p?.current) setSelected(p.current);
     } catch (e) {
       onError(e);
@@ -212,7 +215,7 @@ export function Dashboard() {
           <section className="nb-card grid place-items-center font-display text-2xl uppercase">{selected ? 'Loading team…' : 'Pick a team'}</section>
         ) : (
           <section className="flex min-h-0 flex-col gap-4">
-            <TeamHeader team={shown} status={myRow?.status} onAbsent={() => queueAction('ABSENT')} onReturn={() => queueAction('RETURN')} />
+            <TeamHeader team={shown} status={myRow?.status} absences={myRow?.absences ?? 0} onAbsent={() => queueAction('ABSENT')} onReturn={() => queueAction('RETURN')} />
             <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,0.95fr)] gap-4">
               <div className="flex min-h-0 flex-col gap-4 overflow-y-auto pb-2 pr-1">
                 <MembersCard members={shown.members} />
@@ -267,7 +270,7 @@ function TrackChip({ code }: { code: string }) {
   return <span className="nb-chip" style={{ background: s.bg, color: s.fg }}>{code}</span>;
 }
 
-function TeamHeader({ team, status, onAbsent, onReturn }: { team: TeamData; status?: TeamStatus; onAbsent: () => void; onReturn: () => void }) {
+function TeamHeader({ team, status, absences, onAbsent, onReturn }: { team: TeamData; status?: TeamStatus; absences: number; onAbsent: () => void; onReturn: () => void }) {
   return (
     <div className="nb-card flex flex-wrap items-center gap-x-5 gap-y-2 px-5 py-3">
       <span className="font-display text-4xl leading-none">{team.team.id}</span>
@@ -277,12 +280,14 @@ function TeamHeader({ team, status, onAbsent, onReturn }: { team: TeamData; stat
       <span className="nb-chip bg-paper">{team.team.size} members</span>
       <div className="ml-auto flex items-center gap-3">
         {status && status !== 'waiting' && (
-          <span className={`nb-chip text-sm ${STATUS_STYLE[status]}`}>{status === 'current' ? 'Now presenting' : status}</span>
+          <span className={`nb-chip text-sm ${STATUS_STYLE[status]}`}>{status === 'current' ? 'Now presenting' : status === 'absent' ? 'Absent · called again at the end' : STATUS_LABEL[status]}</span>
         )}
         {(status === 'current' || status === 'next' || status === 'waiting') && (
-          <button onClick={onAbsent} className="nb-btn bg-paper py-1 text-sm" title="Team not here: move it to the back of your queue">Mark absent</button>
+          absences > 0
+            ? <button onClick={onAbsent} className="nb-btn bg-red py-1 text-sm text-white" title="Absent at the second call too: take it out of the queue">Absent again → no-show</button>
+            : <button onClick={onAbsent} className="nb-btn bg-paper py-1 text-sm" title="Team not here: move it to the end of your queue">Mark absent</button>
         )}
-        {status === 'absent' && <button onClick={onReturn} className="nb-btn bg-mustard py-1 text-sm">Back in queue</button>}
+        {(status === 'absent' || status === 'noshow') && <button onClick={onReturn} className="nb-btn bg-mustard py-1 text-sm">Back in queue</button>}
       </div>
     </div>
   );

@@ -22,4 +22,4 @@ export type Snapshot = {
   events: QueueEvent[];
 };
 
-export type TeamStatus = 'current' | 'next' | 'waiting' | 'absent' | 'done';
+export type TeamStatus = 'current' | 'next' | 'waiting' | 'absent' | 'noshow' | 'done';

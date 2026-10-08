@@ -15,15 +15,16 @@ export function panelView(snap: Snapshot, panelId: string) {
     track: teamName.get(id)?.track ?? '',
     status: q.status.get(id) ?? 'waiting',
     total: scored.get(id)?.total ?? null,
+    absences: q.strikes(id),
   });
-  // queue order first (now, next, waiting, absent at the back), then finished teams
+  // queue order first (now, next, waiting, absent at the back), then no-shows, then finished teams
   const done = panel.teams.filter((id) => scored.has(id));
   return {
     panel: { id: panel.id, name: panel.name, venue: panel.venue, open: panel.open },
     current: q.current,
     done: q.done,
     total: q.total,
-    queue: [...q.order, ...done].map(row),
+    queue: [...q.order, ...q.noShow, ...done].map(row),
     allTeams: snap.teams.map((t) => ({
       id: t.id, name: t.name, track: t.track, venue: t.venue, scored: scored.has(t.id),
     })),
@@ -105,7 +106,7 @@ type Scored = ReturnType<typeof latestScores>;
 function liveStats(snap: Snapshot, scored: Scored) {
   const absentNow = snap.panels.reduce((n, p) => {
     const q = panelQueue(p, scored, snap.events);
-    return n + [...q.status.values()].filter((s) => s === 'absent').length;
+    return n + [...q.status.values()].filter((s) => s === 'absent' || s === 'noshow').length;
   }, 0);
   const panelOf = new Map(snap.panels.flatMap((p) => p.teams.map((id) => [id, p] as const)));
   const group = (key: (t: Snapshot['teams'][number]) => string) => {
