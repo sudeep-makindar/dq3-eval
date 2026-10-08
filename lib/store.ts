@@ -25,7 +25,7 @@ async function load(): Promise<Snapshot> {
     q<R>('SELECT id, name, room, password, is_open FROM panels ORDER BY sort, id'),
     q<R>('SELECT team_id, panel_id FROM panel_teams ORDER BY panel_id, position'),
     q<R>('SELECT team_id, label, url FROM links ORDER BY team_id, label'),
-    q<R>('SELECT ts, panel_id, evaluator, team_id, c1, c2, c3, c4, c5, c6, total, remarks FROM scores ORDER BY ts'),
+    q<R>('SELECT id, ts, panel_id, evaluator, team_id, c1, c2, c3, c4, c5, c6, total, remarks FROM scores ORDER BY ts, id'),
     q<R>('SELECT ts, panel_id, team_id, action, by_name FROM queue_events ORDER BY ts'),
   ]);
   const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString());
@@ -44,7 +44,7 @@ async function load(): Promise<Snapshot> {
     })),
     links: links.map((l) => ({ teamId: String(l.team_id), label: String(l.label), url: String(l.url) })),
     scores: scores.map((s) => ({
-      ts: iso(s.ts), panel: String(s.panel_id), evaluator: String(s.evaluator), teamId: String(s.team_id),
+      id: Number(s.id), ts: iso(s.ts), panel: String(s.panel_id), evaluator: String(s.evaluator), teamId: String(s.team_id),
       c: [s.c1, s.c2, s.c3, s.c4, s.c5, s.c6].map(Number), total: Number(s.total), remarks: String(s.remarks),
     })),
     events: events.map((e) => ({

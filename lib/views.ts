@@ -69,6 +69,9 @@ export function adminView(snap: Snapshot) {
     teams: snap.teams.map((t) => ({ id: t.id, name: t.name, track: t.track })),
     rooms: [...new Set([...snap.teams.map((t) => t.venue), ...snap.panels.map((p) => p.venue)])].sort(),
     stats: { scored: scored.size, teams: snap.teams.length, submissions: snap.scores.length, links: snap.links.length },
+    live: liveStats(snap, scored),
+    sheet: scoreSheet(snap, scored),
+    history: [...snap.scores].reverse(),
   };
 }
 
@@ -93,4 +96,57 @@ export function boardView(snap: Snapshot, room: string) {
     });
   const venue = snap.panels.find((p) => ROOM(p.venue) === room)?.venue ?? `AB3 ${room}`;
   return { venue, panels };
+}
+
+type Scored = ReturnType<typeof latestScores>;
+
+/** Live progress: overall, per panel, per track, per room. */
+function liveStats(snap: Snapshot, scored: Scored) {
+  const absentNow = snap.panels.reduce((n, p) => {
+    const q = panelQueue(p, scored, snap.events);
+    return n + [...q.status.values()].filter((s) => s === 'absent').length;
+  }, 0);
+  const panelOf = new Map(snap.panels.flatMap((p) => p.teams.map((id) => [id, p] as const)));
+  const group = (key: (t: Snapshot['teams'][number]) => string) => {
+    const m = new Map<string, { key: string; done: number; total: number }>();
+    for (const t of snap.teams) {
+      const k = key(t);
+      const g = m.get(k) ?? { key: k, done: 0, total: 0 };
+      g.total++;
+      if (scored.has(t.id)) g.done++;
+      m.set(k, g);
+    }
+    return [...m.values()].sort((a, b) => a.key.localeCompare(b.key));
+  };
+  const totals = [...scored.values()].map((s) => s.total);
+  return {
+    scored: scored.size,
+    teams: snap.teams.length,
+    absentNow,
+    openPanels: snap.panels.filter((p) => p.open).length,
+    panelsTotal: snap.panels.length,
+    avgTotal: totals.length ? Math.round((totals.reduce((a, b) => a + b, 0) / totals.length) * 10) / 10 : null,
+    lastScoredAt: snap.scores.length ? snap.scores[snap.scores.length - 1].ts : null,
+    perPanel: snap.panels.map((p) => {
+      const q = panelQueue(p, scored, snap.events);
+      return { id: p.id, name: p.name, room: p.venue, open: p.open, done: q.done, total: q.total, current: q.current };
+    }),
+    perTrack: group((t) => t.track),
+    perRoom: group((t) => panelOf.get(t.id)?.venue ?? 'Not in a queue'),
+  };
+}
+
+/** One row per team: Round 1 total + latest Round 2 submission (the final sheet). */
+function scoreSheet(snap: Snapshot, scored: Scored) {
+  const panelOf = new Map(snap.panels.flatMap((p) => p.teams.map((id) => [id, p] as const)));
+  const r1 = new Map(snap.r1.map((r) => [r.teamId, r]));
+  const count = new Map<string, number>();
+  for (const s of snap.scores) count.set(s.teamId, (count.get(s.teamId) ?? 0) + 1);
+  return snap.teams.map((t) => ({
+    id: t.id, name: t.name, track: t.track,
+    panel: panelOf.get(t.id)?.name ?? '', room: panelOf.get(t.id)?.venue ?? '',
+    r1: r1.get(t.id)?.total ?? null,
+    score: scored.get(t.id) ?? null,
+    submissions: count.get(t.id) ?? 0,
+  }));
 }

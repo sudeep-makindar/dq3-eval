@@ -43,13 +43,13 @@ export default function EvaluatorLogin() {
         <label className="block space-y-1.5">
           <span className="nb-label">Evaluator name</span>
           <input value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name"
-            className="w-full border-[3px] border-ink bg-white px-3 py-2.5 text-lg outline-none focus:shadow-[4px_4px_0_0_var(--color-blue)]"
+            className="w-full border-[3px] border-ink bg-field px-3 py-2.5 text-lg outline-none focus:shadow-[4px_4px_0_0_var(--color-blue)]"
             placeholder="Dr. …" />
         </label>
         <label className="block space-y-1.5">
           <span className="nb-label">Panel</span>
           <select value={panel} onChange={(e) => setPanel(e.target.value)} required
-            className="w-full border-[3px] border-ink bg-white px-3 py-2.5 text-lg outline-none focus:shadow-[4px_4px_0_0_var(--color-blue)]">
+            className="w-full border-[3px] border-ink bg-field px-3 py-2.5 text-lg outline-none focus:shadow-[4px_4px_0_0_var(--color-blue)]">
             <option value="" disabled>Choose your panel</option>
             {panels.map((p) => (
               <option key={p.id} value={p.id}>{p.name} · {p.venue} · {p.teams} teams</option>
@@ -59,7 +59,7 @@ export default function EvaluatorLogin() {
         <label className="block space-y-1.5">
           <span className="nb-label">Panel password</span>
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required
-            className="w-full border-[3px] border-ink bg-white px-3 py-2.5 text-lg outline-none focus:shadow-[4px_4px_0_0_var(--color-blue)]" />
+            className="w-full border-[3px] border-ink bg-field px-3 py-2.5 text-lg outline-none focus:shadow-[4px_4px_0_0_var(--color-blue)]" />
         </label>
         {error && <p role="alert" className="border-[3px] border-ink bg-red px-3 py-2 font-bold text-white">{error}</p>}
         <button disabled={busy} className="nb-btn bg-green text-white w-full text-2xl py-3">{busy ? 'Checking…' : 'Enter dashboard'}</button>

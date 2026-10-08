@@ -6,7 +6,7 @@ export type Criterion = { track: string; no: number; title: string; desc: string
 /** venue = the panel's room, e.g. "AB3 201". teams = its queue, in presenting order. */
 export type Panel = { id: string; name: string; venue: string; open: boolean; teams: string[]; password: string };
 export type Link = { teamId: string; label: string; url: string };
-export type Score = { ts: string; panel: string; evaluator: string; teamId: string; c: number[]; total: number; remarks: string };
+export type Score = { id?: number; ts: string; panel: string; evaluator: string; teamId: string; c: number[]; total: number; remarks: string };
 export type QueueEvent = { ts: string; panel: string; teamId: string; action: 'ABSENT' | 'RETURN'; by: string };
 
 /** Everything the app reads, fetched in one go from the sheet (or the local JSON file). */

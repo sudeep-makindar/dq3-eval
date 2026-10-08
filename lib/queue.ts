@@ -5,7 +5,7 @@ export function latestScores(scores: Score[]): Map<string, Score> {
   const m = new Map<string, Score>();
   for (const s of scores) {
     const prev = m.get(s.teamId);
-    if (!prev || s.ts >= prev.ts) m.set(s.teamId, s);
+    if (!prev || s.ts > prev.ts || (s.ts === prev.ts && (s.id ?? 0) >= (prev.id ?? 0))) m.set(s.teamId, s);
   }
   return m;
 }

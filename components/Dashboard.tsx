@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Wordmark } from './Wordmark';
+import { ThemeToggle } from './ThemeToggle';
 import { drivePreview, trackStyle } from '@/lib/tracks';
 import type { Criterion, Link, Member, Round1, Score, Team, TeamStatus, Track } from '@/lib/types';
 
@@ -158,6 +159,7 @@ export function Dashboard() {
           <span className="nb-chip bg-ink text-paper text-sm">{panel.panel.name} · {panel.panel.venue}</span>
           <span className="hidden text-sm font-bold md:inline">{panel.evaluator}</span>
           <span className="nb-chip bg-sage text-sm">{panel.done}/{panel.total} done</span>
+          <ThemeToggle />
           <button onClick={logout} className="nb-btn bg-paper py-1 text-sm">Log out</button>
         </div>
       </header>
@@ -175,14 +177,14 @@ export function Dashboard() {
           </div>
           {tab === 'all' && (
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search ID or name"
-              className="m-2 border-2 border-ink bg-white px-2 py-1.5 text-sm outline-none" />
+              className="m-2 border-2 border-ink bg-field px-2 py-1.5 text-sm outline-none" />
           )}
           <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-2">
             {tab === 'queue'
               ? panel.queue.map((q) => (
                   <li key={q.id}>
                     <button onClick={() => setSelected(q.id)}
-                      className={`flex w-full items-center gap-2 border-2 border-ink px-2 py-1.5 text-left text-sm ${STATUS_STYLE[q.status]} ${selected === q.id ? 'shadow-[3px_3px_0_0_var(--color-ink)] -translate-y-px' : ''}`}>
+                      className={`flex w-full items-center gap-2 border-2 border-ink px-2 py-1.5 text-left text-sm ${STATUS_STYLE[q.status]} ${selected === q.id ? 'shadow-[3px_3px_0_0_var(--color-shadow)] -translate-y-px' : ''}`}>
                       <span className="font-display text-base">{q.id.slice(-3)}</span>
                       <span className="min-w-0 flex-1 truncate">{q.name}</span>
                       <span className="text-[10px] font-bold uppercase">{q.status === 'done' ? q.total : STATUS_LABEL[q.status]}</span>
@@ -194,7 +196,7 @@ export function Dashboard() {
                   .map((t) => (
                     <li key={t.id}>
                       <button onClick={() => setSelected(t.id)}
-                        className={`flex w-full items-center gap-2 border-2 border-ink px-2 py-1.5 text-left text-sm ${t.scored ? 'bg-sage/60' : 'bg-paper'} ${selected === t.id ? 'shadow-[3px_3px_0_0_var(--color-ink)]' : ''}`}>
+                        className={`flex w-full items-center gap-2 border-2 border-ink px-2 py-1.5 text-left text-sm ${t.scored ? 'bg-sage/60' : 'bg-paper'} ${selected === t.id ? 'shadow-[3px_3px_0_0_var(--color-shadow)]' : ''}`}>
                         <span className="font-display text-base">{t.id.slice(-3)}</span>
                         <span className="min-w-0 flex-1 truncate">{t.name}</span>
                         <span className="h-3 w-3 shrink-0 border border-ink" style={{ background: trackStyle(t.track).bg }} title={t.track} />
@@ -251,7 +253,7 @@ export function Dashboard() {
       )}
 
       {toast && (
-        <div role="status" className={`fixed bottom-5 left-1/2 z-50 -translate-x-1/2 border-[3px] border-ink px-5 py-3 font-bold shadow-[5px_5px_0_0_var(--color-ink)] ${toast.bad ? 'bg-red text-white' : 'bg-mustard'}`}>
+        <div role="status" className={`fixed bottom-5 left-1/2 z-50 -translate-x-1/2 border-[3px] border-ink px-5 py-3 font-bold shadow-[5px_5px_0_0_var(--color-shadow)] ${toast.bad ? 'bg-red text-white' : 'bg-mustard'}`}>
           {toast.text}
         </div>
       )}
@@ -318,9 +320,9 @@ function PreviewCard({ team }: { team: TeamData }) {
   const url = finalPpt?.url || team.r1?.ppt || '';
   const embed = url ? drivePreview(url) : null;
   return (
-    <Card title={finalPpt ? 'Final PPT' : 'Round 1 PPT'} accent="var(--color-blue)">
+    <Card title={finalPpt ? finalPpt.label : 'PPT'} accent="var(--color-blue)">
       {embed ? (
-        <iframe src={embed} className="aspect-[16/10] w-full border-2 border-ink bg-white" allow="autoplay" title="PPT preview" />
+        <iframe src={embed} className="aspect-[16/10] w-full border-2 border-ink bg-field" allow="autoplay" title="PPT preview" />
       ) : (
         <p className="text-sm">{url ? 'Preview not available for this link.' : 'No PPT submitted.'}</p>
       )}
@@ -359,7 +361,7 @@ function ScoreCard(props: {
             <div className="grid grid-cols-11 gap-1" role="radiogroup" aria-label={`${c.title} mark`}>
               {Array.from({ length: 11 }, (_, v) => (
                 <button key={v} role="radio" aria-checked={marks[i] === v} onClick={() => set(i, v)}
-                  className={`border-2 border-ink py-1 font-display text-base transition-transform ${marks[i] === v ? 'bg-ink text-paper -translate-y-0.5 shadow-[2px_2px_0_0_var(--color-red)]' : 'bg-white hover:bg-mustard'}`}>
+                  className={`border-2 border-ink py-1 font-display text-base transition-transform ${marks[i] === v ? 'bg-ink text-paper -translate-y-0.5 shadow-[2px_2px_0_0_var(--color-red)]' : 'bg-field hover:bg-mustard'}`}>
                   {v}
                 </button>
               ))}
@@ -372,7 +374,7 @@ function ScoreCard(props: {
         <label className="block space-y-1">
           <span className="nb-label">Remarks (optional)</span>
           <textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={1}
-            className="w-full border-2 border-ink bg-white px-2 py-1.5 text-sm outline-none" />
+            className="w-full border-2 border-ink bg-field px-2 py-1.5 text-sm outline-none" />
         </label>
         <button onClick={onSubmit} disabled={!complete || team.criteria.length !== 6} className="nb-btn w-full bg-green py-3 text-2xl text-white">
           {complete ? (team.score ? 'Update scores' : 'Submit scores') : `Mark all 6 criteria (${marks.filter((m) => m !== null).length}/6)`}
@@ -389,7 +391,7 @@ function Round1Card({ r1 }: { r1: Round1 | null }) {
         <div className="space-y-2">
           <div className="grid grid-cols-6 gap-1 text-center">
             {r1.c.map((v, i) => (
-              <div key={i} className="border-2 border-ink bg-white">
+              <div key={i} className="border-2 border-ink bg-field">
                 <div className="border-b-2 border-ink text-[10px] font-bold">C{i + 1}</div>
                 <div className="font-display text-lg">{v ?? '–'}</div>
               </div>
@@ -410,7 +412,7 @@ function Round1Card({ r1 }: { r1: Round1 | null }) {
 function LinksCard({ team }: { team: TeamData }) {
   const items = [
     ...team.links.map((l) => ({ label: l.label, url: l.url })),
-    ...(team.r1?.ppt ? [{ label: 'Round 1 PPT', url: team.r1.ppt }] : []),
+    ...(team.r1?.ppt ? [{ label: 'PPT', url: team.r1.ppt }] : []),
   ];
   return (
     <Card title="Links" accent="var(--color-red)">
@@ -419,7 +421,7 @@ function LinksCard({ team }: { team: TeamData }) {
           {items.map((l) => (
             <li key={l.label + l.url}>
               <a href={l.url} target="_blank" rel="noreferrer"
-                className="flex items-center justify-between border-2 border-ink bg-white px-3 py-2 text-sm font-bold hover:bg-mustard">
+                className="flex items-center justify-between border-2 border-ink bg-field px-3 py-2 text-sm font-bold hover:bg-mustard">
                 <span>{l.label}</span><span aria-hidden>↗</span>
               </a>
             </li>
@@ -440,7 +442,7 @@ function ProblemCard({ track }: { track: Track }) {
         <p className="font-bold leading-snug">{track.title}</p>
         {track.pdf && (
           <>
-            <iframe src={`${track.pdf}#view=FitH&toolbar=0`} className="h-56 w-full border-2 border-ink bg-white" title={`${track.code} problem statement`} />
+            <iframe src={`${track.pdf}#view=FitH&toolbar=0`} className="h-56 w-full border-2 border-ink bg-field" title={`${track.code} problem statement`} />
             <a href={track.pdf} target="_blank" rel="noreferrer" className="text-sm font-bold underline">Open full PDF ↗</a>
           </>
         )}

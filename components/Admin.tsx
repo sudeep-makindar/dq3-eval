@@ -1,24 +1,34 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Wordmark } from './Wordmark';
+import { ThemeToggle } from './ThemeToggle';
 import { trackStyle } from '@/lib/tracks';
-import type { TeamStatus } from '@/lib/types';
+import type { Score, TeamStatus } from '@/lib/types';
 
 type QTeam = { id: string; name: string; track: string; seat: string; status: TeamStatus; total: number | null };
 type APanel = { id: string; name: string; room: string; open: boolean; password: string; done: number; total: number; queue: QTeam[] };
+type Group = { key: string; done: number; total: number };
+type SheetRow = { id: string; name: string; track: string; panel: string; room: string; r1: number | null; score: Score | null; submissions: number };
 type State = {
   panels: APanel[];
   unassigned: { id: string; name: string; track: string; seat: string; scored: boolean }[];
   teams: { id: string; name: string; track: string }[];
   rooms: string[];
   stats: { scored: number; teams: number; submissions: number; links: number };
+  live: {
+    scored: number; teams: number; absentNow: number; openPanels: number; panelsTotal: number; avgTotal: number | null; lastScoredAt: string | null;
+    perPanel: { id: string; name: string; room: string; open: boolean; done: number; total: number; current: string | null }[];
+    perTrack: Group[]; perRoom: Group[];
+  };
+  sheet: SheetRow[];
+  history: Score[];
 };
+type Tab = 'live' | 'queues' | 'scores' | 'links';
+type Msg = { text: string; bad?: boolean };
 
-const STATUS: Record<TeamStatus, [string, string]> = {
-  current: ['NOW', 'bg-red text-white'], next: ['NEXT', 'bg-mustard'], waiting: ['', ''],
-  absent: ['ABSENT', 'bg-ink/20 line-through'], done: ['✓', 'bg-sage'],
-};
+const STATUS: Record<TeamStatus, string> = { current: 'NOW', next: 'NEXT', waiting: '', absent: 'ABSENT', done: '✓' };
+const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 async function call(url: string, body?: unknown) {
   const res = await fetch(url, body === undefined ? { cache: 'no-store' } : {
@@ -33,7 +43,8 @@ export function Admin() {
   const [state, setState] = useState<State | null>(null);
   const [authed, setAuthed] = useState<boolean | null>(null);
   const [password, setPassword] = useState('');
-  const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [tab, setTab] = useState<Tab>('live');
+  const [msg, setMsg] = useState<Msg | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -48,7 +59,7 @@ export function Admin() {
 
   useEffect(() => {
     const first = setTimeout(load, 0);
-    const t = setInterval(load, 5000);
+    const t = setInterval(load, 4000);
     return () => { clearTimeout(first); clearInterval(t); };
   }, [load]);
 
@@ -63,7 +74,7 @@ export function Admin() {
     setBusy(true);
     try {
       const r = await call(url, body);
-      if (ok) setMsg({ text: typeof ok === 'string' ? ok : 'Saved' });
+      if (ok) setMsg({ text: ok });
       await load();
       return r;
     } catch (e) {
@@ -72,7 +83,6 @@ export function Admin() {
       setBusy(false);
     }
   }
-
   const setQueue = (panelId: string, teams: string[], ok = 'Queue updated') => act('/api/admin/queue', { panelId, teams }, ok);
 
   if (authed === false) {
@@ -86,9 +96,9 @@ export function Admin() {
           <Wordmark size="sm" />
           <h1 className="font-display text-4xl uppercase leading-none">Admin</h1>
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Admin password" required
-            className="w-full border-[3px] border-ink bg-white px-3 py-2.5 text-lg outline-none" />
+            className="w-full border-[3px] border-ink bg-field px-3 py-2.5 text-lg outline-none" />
           {msg && <p className="border-[3px] border-ink bg-red px-3 py-2 font-bold text-white">{msg.text}</p>}
-          <button className="nb-btn w-full bg-ink py-3 text-xl text-paper">Enter</button>
+          <button className="nb-btn w-full bg-red py-3 text-xl text-white">Enter</button>
         </form>
       </main>
     );
@@ -96,47 +106,63 @@ export function Admin() {
   if (!state) return <div className="grid min-h-screen place-items-center font-display text-3xl uppercase">Loading…</div>;
 
   const rooms = [...new Set([...state.rooms, ...state.panels.map((p) => p.room)])].sort();
+  const TABS: [Tab, string][] = [['live', 'Live'], ['queues', 'Queues'], ['scores', `Scores · ${state.live.scored}/${state.live.teams}`], ['links', 'Links']];
 
   return (
     <div className="min-h-screen pb-16">
-      <header className="sticky top-0 z-20 flex flex-wrap items-center gap-3 border-b-[3px] border-ink bg-paper px-5 py-3">
-        <Wordmark size="sm" />
-        <span className="nb-label">Round 2 · Admin</span>
-        <span className="nb-chip bg-sage text-sm">{state.stats.scored}/{state.stats.teams} teams scored</span>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          <a href="/api/admin/export?what=scores" className="nb-btn bg-green py-1 text-sm text-white">⬇ Scores CSV</a>
-          <a href="/api/admin/export?what=history" className="nb-btn bg-paper py-1 text-sm">⬇ All submissions</a>
-          <button onClick={async () => { await call('/api/admin/logout', {}); setAuthed(false); }} className="nb-btn bg-paper py-1 text-sm">Log out</button>
+      <header className="sticky top-0 z-20 border-b-[3px] border-ink bg-paper">
+        <div className="flex flex-wrap items-center gap-3 px-5 py-3">
+          <Wordmark size="sm" />
+          <span className="nb-label">Round 2 · Admin</span>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <ThemeToggle />
+            <button onClick={async () => { await call('/api/admin/logout', {}); setAuthed(false); }} className="nb-btn bg-paper py-1 text-sm">Log out</button>
+          </div>
         </div>
+        <nav className="flex gap-0 border-t-[3px] border-ink">
+          {TABS.map(([k, label]) => (
+            <button key={k} onClick={() => setTab(k)}
+              className={`nb-label border-r-[3px] border-ink px-5 py-2 ${tab === k ? 'bg-ink text-paper' : 'bg-paper hover:bg-mustard'}`}>
+              {label}
+            </button>
+          ))}
+        </nav>
       </header>
 
       <div className="space-y-8 p-5">
-        <AddPanel rooms={rooms} busy={busy} onAdd={(name, room) => act('/api/admin/panels', { op: 'create', name, room }, 'Panel added')} />
+        {tab === 'live' && <Live live={state.live} />}
 
-        {rooms.map((room) => {
-          const panels = state.panels.filter((p) => p.room === room);
-          if (!panels.length) return null;
-          return (
-            <section key={room} className="space-y-3">
-              <h2 className="font-display text-3xl uppercase">{room} <span className="text-lg text-ink/50">· board: /board/{room.match(/(\d+)\s*$/)?.[1]}</span></h2>
-              <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
-                {panels.map((p) => (
-                  <PanelCard key={p.id} p={p} panels={state.panels} teams={state.teams} rooms={rooms} busy={busy}
-                    update={(patch, ok) => act('/api/admin/panels', { op: 'update', id: p.id, ...patch }, ok)}
-                    remove={() => confirm(`Delete ${p.name}? Its ${p.queue.length} teams go to "Not in any queue". Scores are kept.`) && act('/api/admin/panels', { op: 'delete', id: p.id }, 'Panel deleted')}
-                    setQueue={setQueue} />
-                ))}
-              </div>
-            </section>
-          );
-        })}
+        {tab === 'queues' && (
+          <>
+            <AddPanel rooms={rooms} busy={busy} onAdd={(name, room) => act('/api/admin/panels', { op: 'create', name, room }, 'Panel added')} />
+            {rooms.map((room) => {
+              const panels = state.panels.filter((p) => p.room === room);
+              if (!panels.length) return null;
+              return (
+                <section key={room} className="space-y-3">
+                  <h2 className="font-display text-3xl uppercase">{room} <span className="text-lg opacity-50">· board /board/{room.match(/(\d+)\s*$/)?.[1]}</span></h2>
+                  <div className="grid gap-5 xl:grid-cols-2">
+                    {panels.map((p) => (
+                      <PanelCard key={p.id} p={p} panels={state.panels} teams={state.teams} rooms={rooms} busy={busy}
+                        update={(patch, ok) => act('/api/admin/panels', { op: 'update', id: p.id, ...patch }, ok)}
+                        remove={() => confirm(`Delete ${p.name}? Its ${p.queue.length} teams go to "Not in any queue". Scores are kept.`) && act('/api/admin/panels', { op: 'delete', id: p.id }, 'Panel deleted')}
+                        setQueue={setQueue} />
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+            <Unassigned state={state} busy={busy} setQueue={setQueue} />
+          </>
+        )}
 
-        <Unassigned state={state} busy={busy} setQueue={setQueue} />
-        <LinksImport stats={state.stats} busy={busy} onImport={(csv, replace) => act('/api/admin/links', { csv, replace })} setMsg={setMsg} />
+        {tab === 'scores' && <Scores state={state} busy={busy} act={act} />}
+
+        {tab === 'links' && <LinksImport stats={state.stats} busy={busy} onImport={(csv, replace) => act('/api/admin/links', { csv, replace })} setMsg={setMsg} />}
       </div>
 
       {msg && (
-        <div role="status" className={`fixed bottom-5 left-1/2 z-50 -translate-x-1/2 border-[3px] border-ink px-5 py-3 font-bold shadow-[5px_5px_0_0_var(--color-ink)] ${msg.bad ? 'bg-red text-white' : 'bg-mustard'}`}>
+        <div role="status" className={`fixed bottom-5 left-1/2 z-50 -translate-x-1/2 border-[3px] border-ink px-5 py-3 font-bold shadow-[5px_5px_0_0_var(--color-shadow)] ${msg.bad ? 'bg-red text-white' : 'bg-mustard'}`}>
           {msg.text}
         </div>
       )}
@@ -144,6 +170,81 @@ export function Admin() {
   );
 }
 
+// ---------------------------------------------------------------- live
+function Bar({ done, total, color = 'var(--color-green)' }: { done: number; total: number; color?: string }) {
+  const pct = total ? Math.round((done / total) * 100) : 0;
+  return (
+    <div className="h-4 w-full border-2 border-ink bg-field" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <div className="h-full transition-[width] duration-500" style={{ width: `${pct}%`, background: color }} />
+    </div>
+  );
+}
+
+function Live({ live }: { live: State['live'] }) {
+  const pct = live.teams ? Math.round((live.scored / live.teams) * 100) : 0;
+  const tiles: [string, string, string][] = [
+    ['Teams scored', `${live.scored}/${live.teams}`, 'bg-green text-white'],
+    ['Remaining', String(live.teams - live.scored), 'bg-mustard'],
+    ['Absent now', String(live.absentNow), 'bg-red text-white'],
+    ['Panels open', `${live.openPanels}/${live.panelsTotal}`, 'bg-blue text-white'],
+    ['Average R2', live.avgTotal === null ? '–' : `${live.avgTotal}/60`, 'bg-paper'],
+    ['Last score', live.lastScoredAt ? time(live.lastScoredAt) : '–', 'bg-paper'],
+  ];
+  return (
+    <div className="space-y-6">
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
+        {tiles.map(([label, value, cls]) => (
+          <div key={label} className={`nb-card ${cls} p-4`}>
+            <div className="nb-label opacity-80">{label}</div>
+            <div className="font-display text-5xl leading-tight">{value}</div>
+          </div>
+        ))}
+      </div>
+      <div className="nb-card space-y-2 p-4">
+        <div className="flex justify-between"><span className="nb-label">Overall progress</span><b>{pct}%</b></div>
+        <Bar done={live.scored} total={live.teams} />
+      </div>
+      <div className="grid gap-5 xl:grid-cols-3">
+        <div className="nb-card p-4 xl:col-span-2">
+          <h3 className="nb-label mb-3">Panels</h3>
+          <ul className="space-y-3">
+            {live.perPanel.map((p) => (
+              <li key={p.id} className={`grid grid-cols-[150px_1fr_auto] items-center gap-3 ${p.open ? '' : 'opacity-50'}`}>
+                <div>
+                  <b>{p.name}</b>
+                  <div className="text-xs opacity-60">{p.room}{p.open ? '' : ' · closed'}</div>
+                </div>
+                <div className="space-y-1">
+                  <Bar done={p.done} total={p.total} color="var(--color-blue)" />
+                  <div className="text-xs">{p.current ? <>Now: <b>{p.current}</b></> : p.total ? 'All done ✓' : 'No teams'}</div>
+                </div>
+                <span className="font-display text-xl">{p.done}/{p.total}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="space-y-5">
+          {([['By problem statement', live.perTrack, true], ['By room', live.perRoom, false]] as const).map(([title, rows, isTrack]) => (
+            <div key={title} className="nb-card p-4">
+              <h3 className="nb-label mb-3">{title}</h3>
+              <ul className="space-y-2">
+                {rows.map((g) => (
+                  <li key={g.key} className="grid grid-cols-[90px_1fr_auto] items-center gap-2 text-sm">
+                    <b>{g.key}</b>
+                    <Bar done={g.done} total={g.total} color={isTrack ? trackStyle(g.key).bg : 'var(--color-mustard)'} />
+                    <span className="font-display">{g.done}/{g.total}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- queues
 function AddPanel({ rooms, busy, onAdd }: { rooms: string[]; busy: boolean; onAdd: (name: string, room: string) => void }) {
   const [name, setName] = useState('');
   const [room, setRoom] = useState(rooms[0] ?? '');
@@ -152,16 +253,46 @@ function AddPanel({ rooms, busy, onAdd }: { rooms: string[]; busy: boolean; onAd
       <h2 className="nb-label w-full">Add a panel</h2>
       <label className="space-y-1">
         <span className="block text-xs font-bold uppercase">Name (optional)</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Panel 8" className="border-2 border-ink bg-white px-2 py-1.5" />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Panel 8" className="border-2 border-ink bg-field px-2 py-1.5" />
       </label>
       <label className="space-y-1">
         <span className="block text-xs font-bold uppercase">Room</span>
-        <input list="rooms" value={room} onChange={(e) => setRoom(e.target.value)} className="border-2 border-ink bg-white px-2 py-1.5" />
+        <input list="rooms" value={room} onChange={(e) => setRoom(e.target.value)} className="border-2 border-ink bg-field px-2 py-1.5" />
         <datalist id="rooms">{rooms.map((r) => <option key={r} value={r} />)}</datalist>
       </label>
       <button disabled={busy || !room.trim()} className="nb-btn bg-blue text-white">+ Add panel</button>
-      <p className="w-full text-xs text-ink/60">A password is generated automatically. Add teams to it from its card or from &quot;Not in any queue&quot;.</p>
+      <p className="w-full text-xs opacity-60">A password is generated automatically. Add teams from its card or from &quot;Not in any queue&quot;.</p>
     </form>
+  );
+}
+
+function TeamTile({ t, index, count, panels, panelId, busy, onMove, onSend, onRemove }: {
+  t: QTeam; index: number; count: number; panels: APanel[]; panelId: string; busy: boolean;
+  onMove: (to: number) => void; onSend: (panel: APanel) => void; onRemove: () => void;
+}) {
+  const s = trackStyle(t.track);
+  const ring = t.status === 'current' ? 'outline outline-[3px] outline-red' : t.status === 'next' ? 'outline outline-[3px] outline-mustard' : '';
+  return (
+    <li className={`relative flex flex-col border-[3px] border-ink bg-field ${t.status === 'done' || t.status === 'absent' ? 'opacity-55' : ''} ${ring}`}>
+      <div className="flex items-center justify-between px-1.5 pt-1 text-[10px] font-bold opacity-60">
+        <span>#{index + 1}</span>
+        {STATUS[t.status] && <span>{t.status === 'done' ? `✓ ${t.total}` : STATUS[t.status]}</span>}
+      </div>
+      <div className="px-1.5 font-display text-2xl leading-none">{t.id.slice(-3)}</div>
+      <div className="truncate px-1.5 text-[11px] leading-tight" title={`${t.name} · seated ${t.seat}`}>{t.name}</div>
+      <span className="mx-1.5 my-1 self-start border-2 border-ink px-1 text-[10px] font-bold" style={{ background: s.bg, color: s.fg }}>{t.track}</span>
+      <div className="mt-auto flex items-center border-t-2 border-ink/20 text-xs">
+        <button disabled={busy || index === 0} onClick={() => onMove(index - 1)} className="flex-1 py-0.5 font-bold disabled:opacity-20" aria-label={`Move ${t.id} earlier`}>←</button>
+        <button disabled={busy || index === count - 1} onClick={() => onMove(index + 1)} className="flex-1 py-0.5 font-bold disabled:opacity-20" aria-label={`Move ${t.id} later`}>→</button>
+        <select value="" disabled={busy} aria-label={`Move ${t.id} to another panel`} title="Move to another panel"
+          onChange={(e) => { const p = panels.find((x) => x.id === e.target.value); if (p) onSend(p); }}
+          className="w-6 flex-1 cursor-pointer appearance-none bg-transparent text-center font-bold">
+          <option value="">⇄</option>
+          {panels.filter((x) => x.id !== panelId).map((x) => <option key={x.id} value={x.id}>{x.name} · {x.room}</option>)}
+        </select>
+        <button disabled={busy} onClick={onRemove} className="flex-1 py-0.5 font-bold text-red" aria-label={`Remove ${t.id} from queue`}>✕</button>
+      </div>
+    </li>
   );
 }
 
@@ -182,51 +313,36 @@ function PanelCard(props: {
   return (
     <div className={`nb-card ${p.open ? '' : 'opacity-70'}`}>
       <div className="flex flex-wrap items-center gap-2 border-b-[3px] border-ink bg-ink px-3 py-2 text-paper">
-        <span className="nb-chip border-paper text-paper">{p.id}</span>
+        <span className="nb-chip border-paper">{p.id}</span>
         <input defaultValue={p.name} key={p.name} onBlur={(e) => e.target.value.trim() !== p.name && update({ name: e.target.value }, 'Renamed')}
-          className="min-w-0 flex-1 border-2 border-paper/40 bg-transparent px-2 py-0.5 font-display text-xl uppercase outline-none focus:border-paper" />
-        <span className="font-display">{p.done}/{p.total}</span>
+          className="min-w-0 flex-1 border-2 border-paper/40 bg-transparent px-2 py-0.5 font-display text-xl uppercase outline-none focus:border-paper" aria-label="Panel name" />
+        <span className="font-display">{p.done}/{p.total} done</span>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-b-2 border-ink/20 px-3 py-2 text-sm">
         <button disabled={busy} onClick={() => update({ open: !p.open }, p.open ? 'Panel closed' : 'Panel opened')}
-          className={`nb-btn py-0.5 text-xs ${p.open ? 'bg-green text-white' : 'bg-red text-white'}`}>{p.open ? '● Open' : '○ Closed'}</button>
-        <select value={p.room} disabled={busy} onChange={(e) => update({ room: e.target.value }, `Moved to ${e.target.value}`)} className="border-2 border-ink bg-white px-1 py-0.5">
+          className={`nb-btn py-0.5 text-xs text-white ${p.open ? 'bg-green' : 'bg-red'}`}>{p.open ? '● Open' : '○ Closed'}</button>
+        <select value={p.room} disabled={busy} onChange={(e) => update({ room: e.target.value }, `Moved to ${e.target.value}`)} className="border-2 border-ink bg-field px-1 py-0.5" aria-label="Room">
           {rooms.map((r) => <option key={r}>{r}</option>)}
         </select>
         <span className="ml-auto font-mono">🔑 {p.password}</span>
-        <button disabled={busy} onClick={() => confirm('Generate a new password? The panel will need it to log in again.') && update({ password: '' }, 'New password set')}
-          className="text-xs font-bold underline">new</button>
+        <button disabled={busy} onClick={() => confirm('Generate a new password? The panel will need it to log in again.') && update({ password: '' }, 'New password set')} className="text-xs font-bold underline">new</button>
         <button disabled={busy} onClick={remove} className="text-xs font-bold text-red underline">delete</button>
       </div>
-      <ol className="max-h-[420px] divide-y divide-ink/10 overflow-y-auto">
+      <ol className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2 p-3">
         {p.queue.map((t, i) => (
-          <li key={t.id} className="flex items-center gap-2 px-3 py-1.5 text-sm">
-            <span className="w-5 text-right text-xs text-ink/50">{i + 1}</span>
-            <span className="h-3 w-3 shrink-0 border border-ink" style={{ background: trackStyle(t.track).bg }} title={t.track} />
-            <b className="font-display">{t.id.slice(-3)}</b>
-            <span className="min-w-0 flex-1 truncate" title={`seated ${t.seat}`}>{t.name}</span>
-            {STATUS[t.status][0] && <span className={`nb-chip text-[10px] ${STATUS[t.status][1]}`}>{t.status === 'done' ? `✓ ${t.total}` : STATUS[t.status][0]}</span>}
-            <button disabled={busy || i === 0} onClick={() => move(i, i - 1)} className="px-1 font-bold disabled:opacity-20" aria-label="Move up">↑</button>
-            <button disabled={busy || i === ids.length - 1} onClick={() => move(i, i + 1)} className="px-1 font-bold disabled:opacity-20" aria-label="Move down">↓</button>
-            <select value="" disabled={busy} aria-label={`Move ${t.id} to another panel`}
-              onChange={(e) => {
-                const target = panels.find((x) => x.id === e.target.value);
-                if (target) setQueue(target.id, [...target.queue.map((x) => x.id), t.id], `${t.id} moved to ${target.name}`);
-              }} className="w-16 border border-ink bg-white text-xs">
-              <option value="">Move…</option>
-              {panels.filter((x) => x.id !== p.id).map((x) => <option key={x.id} value={x.id}>{x.name} · {x.room}</option>)}
-            </select>
-            <button disabled={busy} onClick={() => setQueue(p.id, ids.filter((x) => x !== t.id), `${t.id} removed`)} className="px-1 font-bold text-red" aria-label="Remove from queue">✕</button>
-          </li>
+          <TeamTile key={t.id} t={t} index={i} count={ids.length} panels={panels} panelId={p.id} busy={busy}
+            onMove={(to) => move(i, to)}
+            onSend={(target) => setQueue(target.id, [...target.queue.map((x) => x.id), t.id], `${t.id} moved to ${target.name}`)}
+            onRemove={() => setQueue(p.id, ids.filter((x) => x !== t.id), `${t.id} removed`)} />
         ))}
-        {!p.queue.length && <li className="px-3 py-3 text-sm text-ink/50">No teams yet.</li>}
+        {!p.queue.length && <li className="col-span-full py-2 text-sm opacity-50">No teams yet.</li>}
       </ol>
       <div className="border-t-2 border-ink/20 px-3 py-2">
         <select value="" disabled={busy} onChange={(e) => e.target.value && setQueue(p.id, [...ids, e.target.value], `${e.target.value} added`)}
-          className="w-full border-2 border-ink bg-white px-2 py-1 text-sm">
+          className="w-full border-2 border-ink bg-field px-2 py-1 text-sm" aria-label="Add a team">
           <option value="">+ Add a team to the end of this queue…</option>
           {teams.filter((t) => !ids.includes(t.id)).map((t) => (
-            <option key={t.id} value={t.id}>{t.id} · {t.name}{owner.get(t.id) ? `  (now in ${owner.get(t.id)!.name})` : '  (not queued)'}</option>
+            <option key={t.id} value={t.id}>{t.id} · {t.name} · {t.track}{owner.get(t.id) ? `  (now in ${owner.get(t.id)!.name})` : '  (not queued)'}</option>
           ))}
         </select>
       </div>
@@ -238,39 +354,191 @@ function Unassigned({ state, busy, setQueue }: { state: State; busy: boolean; se
   return (
     <section className="nb-card">
       <h2 className="nb-label border-b-[3px] border-ink px-4 py-2">Not in any queue · {state.unassigned.length}</h2>
-      <ul className="divide-y divide-ink/10">
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2 p-3">
         {state.unassigned.map((t) => (
-          <li key={t.id} className="flex items-center gap-3 px-4 py-1.5 text-sm">
-            <span className="h-3 w-3 border border-ink" style={{ background: trackStyle(t.track).bg }} />
-            <b className="font-display">{t.id}</b><span className="flex-1">{t.name}</span><span className="text-ink/50">{t.seat}{t.scored ? ' · scored' : ''}</span>
+          <li key={t.id} className="border-[3px] border-ink bg-field p-1.5 text-sm">
+            <div className="font-display text-xl leading-none">{t.id.slice(-3)}</div>
+            <div className="truncate text-xs">{t.name}</div>
+            <span className="my-1 inline-block border-2 border-ink px-1 text-[10px] font-bold" style={{ background: trackStyle(t.track).bg, color: trackStyle(t.track).fg }}>{t.track}</span>
             <select value="" disabled={busy} onChange={(e) => {
               const target = state.panels.find((x) => x.id === e.target.value);
               if (target) setQueue(target.id, [...target.queue.map((x) => x.id), t.id], `${t.id} added to ${target.name}`);
-            }} className="border-2 border-ink bg-white px-1 py-0.5 text-xs">
+            }} className="w-full border-2 border-ink bg-field text-xs" aria-label={`Add ${t.id} to a panel`}>
               <option value="">Add to panel…</option>
               {state.panels.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.room}</option>)}
             </select>
           </li>
         ))}
-        {!state.unassigned.length && <li className="px-4 py-3 text-sm text-ink/50">Every team is in a queue.</li>}
+        {!state.unassigned.length && <li className="col-span-full text-sm opacity-50">Every team is in a queue.</li>}
       </ul>
     </section>
   );
 }
 
+// ---------------------------------------------------------------- scores
+function Scores({ state, busy, act }: { state: State; busy: boolean; act: (url: string, body: unknown, ok?: string) => Promise<unknown> }) {
+  const [track, setTrack] = useState('');
+  const [filter, setFilter] = useState<'all' | 'scored' | 'pending'>('all');
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<'id' | 'r2' | 'r1'>('id');
+  const [editing, setEditing] = useState<SheetRow | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+
+  const rows = useMemo(() => {
+    const r = state.sheet.filter((x) =>
+      (!track || x.track === track) &&
+      (filter === 'all' || (filter === 'scored' ? !!x.score : !x.score)) &&
+      `${x.id} ${x.name} ${x.panel}`.toLowerCase().includes(search.toLowerCase()));
+    const key = (x: SheetRow) => (sort === 'r2' ? x.score?.total ?? -1 : sort === 'r1' ? x.r1 ?? -1 : 0);
+    return sort === 'id' ? r : [...r].sort((a, b) => key(b) - key(a));
+  }, [state.sheet, track, filter, search, sort]);
+
+  const history = (teamId: string) => state.history.filter((h) => h.teamId === teamId);
+
+  return (
+    <div className="space-y-4">
+      <div className="nb-card flex flex-wrap items-center gap-3 p-3">
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search team / panel" className="border-2 border-ink bg-field px-2 py-1.5 text-sm" />
+        <select value={track} onChange={(e) => setTrack(e.target.value)} className="border-2 border-ink bg-field px-2 py-1.5 text-sm" aria-label="Problem statement">
+          <option value="">All problem statements</option>
+          {['DQCL', 'DQBH', 'DQPS', 'DQNM', 'DQWL'].map((t) => <option key={t}>{t}</option>)}
+        </select>
+        <select value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} className="border-2 border-ink bg-field px-2 py-1.5 text-sm" aria-label="Status">
+          <option value="all">All teams</option><option value="scored">Scored</option><option value="pending">Not scored yet</option>
+        </select>
+        <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="border-2 border-ink bg-field px-2 py-1.5 text-sm" aria-label="Sort">
+          <option value="id">Sort: Team ID</option><option value="r2">Sort: Round 2 total ↓</option><option value="r1">Sort: Round 1 total ↓</option>
+        </select>
+        <span className="text-sm opacity-70">{rows.length} shown</span>
+        <div className="ml-auto flex gap-2">
+          <a href="/api/admin/export?what=scores" className="nb-btn bg-green py-1 text-sm text-white">⬇ Final sheet CSV</a>
+          <a href="/api/admin/export?what=history" className="nb-btn bg-paper py-1 text-sm">⬇ All submissions</a>
+        </div>
+      </div>
+
+      <div className="nb-card overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-ink text-paper">
+            <tr className="text-left">
+              {['Team', 'PS', 'Panel', 'R1', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'R2 total', 'Scored by', ''].map((h) => (
+                <th key={h} className="px-2 py-2 font-display font-normal uppercase tracking-wide">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <FragmentRows key={r.id} r={r} open={open === r.id} toggle={() => setOpen(open === r.id ? null : r.id)}
+                history={history(r.id)} busy={busy} onEdit={() => setEditing(r)}
+                onRevert={() => r.score && confirm(`Delete ${r.id}'s latest submission (${r.score.total}/60 by ${r.score.evaluator})?${r.submissions > 1 ? ' The previous one becomes current.' : ' The team becomes unscored and returns to its queue.'}`) &&
+                  act('/api/admin/scores', { op: 'delete', id: r.score.id }, `${r.id}: latest submission removed`)}
+                onClear={() => confirm(`Remove ALL ${r.submissions} submission(s) for ${r.id}? The team becomes unscored and returns to its queue.`) &&
+                  act('/api/admin/scores', { op: 'clear', teamId: r.id }, `${r.id}: all submissions removed`)}
+                onDeleteOne={(h) => confirm(`Delete this submission (${h.total}/60 by ${h.evaluator} at ${time(h.ts)})?`) &&
+                  act('/api/admin/scores', { op: 'delete', id: h.id }, 'Submission deleted')} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {editing && (
+        <EditScore row={editing} busy={busy} onClose={() => setEditing(null)}
+          onSave={async (c, remarks) => {
+            await act('/api/admin/scores', { op: 'set', teamId: editing.id, c, remarks }, `${editing.id} corrected to ${c.reduce((a, b) => a + b, 0)}/60`);
+            setEditing(null);
+          }} />
+      )}
+    </div>
+  );
+}
+
+function FragmentRows({ r, open, toggle, history, busy, onEdit, onRevert, onClear, onDeleteOne }: {
+  r: SheetRow; open: boolean; toggle: () => void; history: Score[]; busy: boolean;
+  onEdit: () => void; onRevert: () => void; onClear: () => void; onDeleteOne: (h: Score) => void;
+}) {
+  const s = r.score;
+  return (
+    <>
+      <tr className={`border-t-2 border-ink/15 ${s ? '' : 'opacity-60'}`}>
+        <td className="px-2 py-1.5"><b className="font-display">{r.id}</b> <span className="opacity-80">{r.name}</span></td>
+        <td className="px-2"><span className="border-2 border-ink px-1 text-[10px] font-bold" style={{ background: trackStyle(r.track).bg, color: trackStyle(r.track).fg }}>{r.track}</span></td>
+        <td className="px-2 text-xs">{r.panel || '–'}</td>
+        <td className="px-2">{r.r1 ?? '–'}</td>
+        {[0, 1, 2, 3, 4, 5].map((i) => <td key={i} className="px-2">{s ? s.c[i] : ''}</td>)}
+        <td className="px-2 font-display text-lg">{s ? s.total : '–'}</td>
+        <td className="px-2 text-xs">{s ? `${s.evaluator} · ${time(s.ts)}` : 'not scored'}</td>
+        <td className="whitespace-nowrap px-2 text-right">
+          <button disabled={busy} onClick={onEdit} className="px-1 text-xs font-bold underline">{s ? 'edit' : 'enter'}</button>
+          {s && <button disabled={busy} onClick={onRevert} className="px-1 text-xs font-bold text-red underline">revert</button>}
+          {r.submissions > 0 && <button onClick={toggle} className="px-1 text-xs font-bold underline">history ({r.submissions}) {open ? '▴' : '▾'}</button>}
+        </td>
+      </tr>
+      {open && (
+        <tr className="bg-cream/40">
+          <td colSpan={13} className="px-4 py-2">
+            <ul className="space-y-1 text-xs">
+              {history.map((h, i) => (
+                <li key={h.id} className="flex flex-wrap items-center gap-3">
+                  <span className={i === 0 ? 'font-bold' : 'opacity-70'}>{i === 0 ? 'CURRENT' : 'older'}</span>
+                  <span>{time(h.ts)}</span><span>{h.evaluator} ({h.panel})</span>
+                  <span className="font-mono">[{h.c.join(', ')}] = {h.total}</span>
+                  {h.remarks && <span className="italic opacity-70">“{h.remarks}”</span>}
+                  <button disabled={busy} onClick={() => onDeleteOne(h)} className="font-bold text-red underline">delete</button>
+                </li>
+              ))}
+              <li><button disabled={busy} onClick={onClear} className="mt-1 font-bold text-red underline">Remove all submissions (team back to unscored)</button></li>
+            </ul>
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function EditScore({ row, busy, onClose, onSave }: { row: SheetRow; busy: boolean; onClose: () => void; onSave: (c: number[], remarks: string) => void }) {
+  const [marks, setMarks] = useState<(number | null)[]>(row.score ? row.score.c.slice(0, 6) : Array(6).fill(null));
+  const [remarks, setRemarks] = useState(row.score?.remarks ?? '');
+  const complete = marks.every((m) => m !== null);
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" role="dialog" aria-modal="true">
+      <div className="nb-card w-full max-w-lg space-y-4 p-6">
+        <h2 className="font-display text-3xl uppercase leading-none">{row.score ? 'Correct' : 'Enter'} {row.id}</h2>
+        <p className="text-sm">{row.name} · {row.track}. Saved as a new submission by &quot;ADMIN (correction)&quot;; earlier ones stay in the history.</p>
+        {marks.map((m, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <span className="w-8 font-display">C{i + 1}</span>
+            <div className="grid flex-1 grid-cols-11 gap-1">
+              {Array.from({ length: 11 }, (_, v) => (
+                <button key={v} onClick={() => setMarks(marks.map((x, j) => (j === i ? v : x)))}
+                  className={`border-2 border-ink py-0.5 font-display text-sm ${m === v ? 'bg-ink text-paper' : 'bg-field'}`}>{v}</button>
+              ))}
+            </div>
+          </div>
+        ))}
+        <input value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Reason / remarks" className="w-full border-2 border-ink bg-field px-2 py-1.5 text-sm" />
+        <div className="flex items-center gap-3">
+          <span className="font-display text-3xl">{marks.reduce<number>((a, b) => a + (b ?? 0), 0)}<span className="text-base"> / 60</span></span>
+          <button onClick={onClose} className="nb-btn ml-auto bg-paper">Cancel</button>
+          <button disabled={busy || !complete} onClick={() => onSave(marks as number[], remarks)} className="nb-btn bg-green text-white">Save</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- links
 function LinksImport({ stats, busy, onImport, setMsg }: {
   stats: State['stats']; busy: boolean; onImport: (csv: string, replace: boolean) => Promise<{ imported?: number; teams?: number; unknown?: string[] } | undefined>;
-  setMsg: (m: { text: string; bad?: boolean }) => void;
+  setMsg: (m: Msg) => void;
 }) {
   const [csv, setCsv] = useState('');
   const [replace, setReplace] = useState(false);
   return (
     <section className="nb-card space-y-3 p-4">
-      <h2 className="nb-label">Team links · {stats.links} saved</h2>
-      <p className="text-sm">Paste or upload a CSV. First column <b>Team ID</b>, then one column per link, e.g. <code>Team ID,GitHub,Final PPT</code>. Column names become the link names on the dashboard.</p>
+      <h2 className="nb-label">GitHub repo links · {stats.links} saved</h2>
+      <p className="text-sm">PPTs come from the Round 1 submissions already. Here you only add each team&apos;s <b>GitHub repo</b>. Paste or upload a CSV with two columns, <code>Team ID,GitHub</code>. Team IDs like <code>DQ3-034</code>, <code>34</code> or <code>dq3-34</code> all work.</p>
       <input type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setCsv(await f.text()); }} className="text-sm" />
-      <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={5} placeholder={'Team ID,GitHub,Final PPT\nDQ3-001,https://github.com/…,https://drive.google.com/…'}
-        className="w-full border-2 border-ink bg-white p-2 font-mono text-xs" />
+      <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={6} placeholder={'Team ID,GitHub\nDQ3-001,https://github.com/…\nDQ3-002,https://github.com/…'}
+        className="w-full border-2 border-ink bg-field p-2 font-mono text-xs" />
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> Replace all existing links</label>
       <button disabled={busy || !csv.trim()} className="nb-btn bg-blue text-white"
         onClick={async () => {

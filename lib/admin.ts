@@ -55,12 +55,15 @@ export const unassign = (teamId: string): Stmt[] => [{ text: 'DELETE FROM panel_
 
 /** CSV with a "Team ID" column first; every other column is a link label (GitHub, Final PPT, …). */
 export function parseLinksCsv(text: string, knownTeams: Set<string>) {
-  const rows = parseCsv(text);
-  if (rows.length < 2) throw new Error('CSV needs a header row and at least one team');
-  const head = rows[0].map((h) => h.trim());
+  let rows = parseCsv(text);
+  // no header row (first line already "DQ3-001,https://…")? then every link is a GitHub link
+  const headerless = rows.length > 0 && rows[0].slice(1).some((c) => /^https?:\/\//i.test(c.trim()));
+  const head = headerless ? ['Team ID', ...Array(Math.max(...rows.map((r) => r.length))).fill('GitHub')] : rows[0].map((h) => h.trim());
+  if (!headerless) rows = rows.slice(1);
+  if (!rows.length) throw new Error('No team rows found in the CSV');
   const links: { teamId: string; label: string; url: string }[] = [];
   const unknown: string[] = [];
-  for (const r of rows.slice(1)) {
+  for (const r of rows) {
     const m = (r[0] ?? '').match(/(\d{1,3})\s*$/);
     if (!m) continue;
     const teamId = `DQ3-${String(Number(m[1])).padStart(3, '0')}`;
@@ -108,3 +111,19 @@ export const csvCell = (v: unknown) => {
   const s = String(v ?? '');
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
+
+// ---------- score corrections ----------
+/** Delete one submission. The team falls back to its previous submission, or to "not scored". */
+export const deleteSubmission = (id: number): Stmt[] => [{ text: 'DELETE FROM scores WHERE id = $1', params: [id] }];
+
+/** Delete every submission for a team: it becomes unscored and returns to its panel's queue. */
+export const clearTeamScores = (teamId: string): Stmt[] => [{ text: 'DELETE FROM scores WHERE team_id = $1', params: [teamId] }];
+
+/** Admin correction: a new submission that becomes the team's latest (history keeps the old ones). */
+export function adminScore(teamId: string, c: number[], remarks: string, panelId: string): Stmt[] {
+  return [{
+    text: `INSERT INTO scores (ts, panel_id, evaluator, team_id, c1, c2, c3, c4, c5, c6, total, remarks)
+           VALUES (now(), $1, 'ADMIN (correction)', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+    params: [panelId, teamId, ...c, c.reduce((a, b) => a + b, 0), remarks],
+  }];
+}

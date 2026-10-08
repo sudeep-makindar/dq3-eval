@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Wordmark } from '@/components/Wordmark';
+import { ThemeToggle } from '@/components/ThemeToggle';
 
 const ROOMS = ['101', '201', '301', '401'];
 
@@ -23,7 +24,10 @@ export default function Home() {
             ))}
           </div>
         </div>
-        <Link href="/admin" className="block text-center text-sm font-bold underline">Admin</Link>
+        <div className="flex items-center justify-between">
+          <Link href="/admin" className="text-sm font-bold underline">Admin</Link>
+          <ThemeToggle />
+        </div>
       </div>
     </main>
   );

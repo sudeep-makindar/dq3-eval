@@ -38,7 +38,7 @@ export function Board({ room }: { room: string }) {
       <header className="flex items-center gap-[2vw]">
         <div className="flex items-end gap-[0.6vw] font-display uppercase leading-none" aria-label="Data Quest 3.0">
           {[['Data', 'bg-red'], ['Quest', 'bg-mustard'], ['3.0', 'bg-sage']].map(([w, bg]) => (
-            <span key={w} className={`${bg} border-[0.5vh] border-ink px-[0.8vh] text-[5vh] shadow-[0.6vh_0.6vh_0_0_var(--color-ink)]`}>{w}</span>
+            <span key={w} className={`${bg} border-[0.5vh] border-ink px-[0.8vh] text-[5vh] shadow-[0.6vh_0.6vh_0_0_var(--color-shadow)]`}>{w}</span>
           ))}
         </div>
         <span className="border-[0.5vh] border-ink bg-ink px-[1.2vh] py-[0.4vh] font-display text-[3vh] uppercase tracking-wider text-paper">
@@ -47,7 +47,7 @@ export function Board({ room }: { room: string }) {
         <div className="ml-auto flex items-center gap-[1.5vw]">
           {offline && <span className="border-[0.4vh] border-ink bg-red px-[1vh] text-[2vh] font-bold text-white">Reconnecting…</span>}
           <span className="font-display text-[4vh] tabular-nums">{now?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-          <span className="border-[0.5vh] border-ink bg-paper px-[1.5vh] font-display text-[7vh] leading-[1.1] shadow-[0.8vh_0.8vh_0_0_var(--color-ink)]">
+          <span className="border-[0.5vh] border-ink bg-paper px-[1.5vh] font-display text-[7vh] leading-[1.1] shadow-[0.8vh_0.8vh_0_0_var(--color-shadow)]">
             {data?.venue ?? `AB3 ${room}`}
           </span>
         </div>
@@ -70,7 +70,7 @@ export function Board({ room }: { room: string }) {
 function PanelTile({ p, compact }: { p: PanelQ; compact: boolean }) {
   const big = compact ? 'text-[7vh]' : 'text-[11vh]';
   return (
-    <div className={`flex min-h-0 flex-col overflow-hidden rounded-[3vh] border-[0.6vh] border-ink bg-paper shadow-[1.2vh_1.2vh_0_0_var(--color-ink)] ${p.open ? '' : 'opacity-50 grayscale'}`}>
+    <div className={`flex min-h-0 flex-col overflow-hidden rounded-[3vh] border-[0.6vh] border-ink bg-paper shadow-[1.2vh_1.2vh_0_0_var(--color-shadow)] ${p.open ? '' : 'opacity-50 grayscale'}`}>
       <div className="flex items-center justify-between border-b-[0.6vh] border-ink bg-ink px-[2.5vh] py-[1.2vh] text-paper">
         <span className="font-display text-[4.2vh] uppercase leading-none">{p.name}</span>
         <span className="font-display text-[2.8vh]">{p.done}/{p.total} done</span>
@@ -90,7 +90,7 @@ function PanelTile({ p, compact }: { p: PanelQ; compact: boolean }) {
                 <motion.div key={p.current.id}
                   initial={{ opacity: 0, y: 40, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -30 }}
                   transition={{ type: 'spring', stiffness: 260, damping: 24 }}
-                  className="flex flex-1 flex-col justify-center rounded-[2vh] border-[0.6vh] border-ink px-[2.5vh] py-[1.5vh] shadow-[0.8vh_0.8vh_0_0_var(--color-ink)]"
+                  className="flex flex-1 flex-col justify-center rounded-[2vh] border-[0.6vh] border-ink px-[2.5vh] py-[1.5vh] shadow-[0.8vh_0.8vh_0_0_var(--color-shadow)]"
                   style={{ background: trackStyle(p.current.track).bg, color: trackStyle(p.current.track).fg }}>
                   <div className={`font-display leading-none ${big}`}>{p.current.id}</div>
                   <div className="truncate text-[3.6vh] font-bold leading-tight">{p.current.name}</div>
@@ -113,7 +113,7 @@ function PanelTile({ p, compact }: { p: PanelQ; compact: boolean }) {
               {p.next ? (
                 <motion.div key={p.next.id}
                   initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }}
-                  className="flex flex-1 items-center gap-[2vh] rounded-[2vh] border-[0.5vh] border-dashed border-ink bg-white/70 px-[2.5vh] py-[1.2vh]">
+                  className="flex flex-1 items-center gap-[2vh] rounded-[2vh] border-[0.5vh] border-dashed border-ink bg-field/70 px-[2.5vh] py-[1.2vh]">
                   <span className="h-full w-[1.2vh] shrink-0 rounded-full border-[0.3vh] border-ink" style={{ background: trackStyle(p.next.track).bg }} />
                   <div className="min-w-0">
                     <div className={`font-display leading-none ${compact ? 'text-[5vh]' : 'text-[7vh]'}`}>{p.next.id}</div>

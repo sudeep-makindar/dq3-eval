@@ -10,19 +10,35 @@
   --color-green: #23703a;
   --color-blue: #2457c5;
   --color-sage: #a9b191;
+  --color-field: #ffffff;   /* inputs, score buttons */
+  --color-shadow: #141414;  /* hard neobrutal shadows */
   --font-display: var(--font-anton), Impact, "Arial Narrow Bold", sans-serif;
   --font-sans: var(--font-archivo), "Segoe UI", Roboto, Arial, sans-serif;
 }
 
 html, body { background: var(--color-cream); color: var(--color-ink); }
+
+/* Dark is the default theme (data-theme="dark" on <html>); "light" restores the poster look.
+   Ink and paper swap roles; loud colours stay; anything filled mustard/sage keeps dark text. */
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --color-cream: #121110;
+  --color-paper: #1d1b18;
+  --color-ink: #efe6d4;
+  --color-field: #2a2723;
+  --color-shadow: #6e6656;
+  --color-sage: #8d9672;
+}
+html[data-theme='dark'] :is(.bg-mustard, .bg-sage, .bg-mustard *, .bg-sage *):not(.bg-ink, .bg-ink *, .bg-field, .bg-field *) { color: #141414; }
+html[data-theme='light'] { color-scheme: light; }
 body { font-family: var(--font-sans); }
 
 @layer components {
-  .nb-card { @apply bg-paper border-[3px] border-ink shadow-[6px_6px_0_0_var(--color-ink)]; }
+  .nb-card { @apply bg-paper border-[3px] border-ink shadow-[6px_6px_0_0_var(--color-shadow)]; }
   .nb-btn {
     @apply inline-flex items-center justify-center gap-2 border-[3px] border-ink px-4 py-2 font-display uppercase tracking-wide
-      shadow-[4px_4px_0_0_var(--color-ink)] transition-[transform,box-shadow] duration-100
-      hover:-translate-y-0.5 hover:shadow-[6px_6px_0_0_var(--color-ink)]
+      shadow-[4px_4px_0_0_var(--color-shadow)] transition-[transform,box-shadow] duration-100
+      hover:-translate-y-0.5 hover:shadow-[6px_6px_0_0_var(--color-shadow)]
       active:translate-x-1 active:translate-y-1 active:shadow-none disabled:opacity-40 disabled:pointer-events-none;
   }
   .nb-label { @apply font-display uppercase tracking-[0.12em] text-sm; }
