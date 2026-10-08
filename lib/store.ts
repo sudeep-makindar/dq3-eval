@@ -16,17 +16,18 @@ type R = Record<string, unknown>;
 const n = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
 async function load(): Promise<Snapshot> {
-  const [teams, members, r1, tracks, criteria, panels, queue, links, scores, events] = await Promise.all([
+  const [teams, members, r1, tracks, criteria, panels, queue, links, scores, events, roomNotes] = await Promise.all([
     q<R>('SELECT id, name, track, venue, size FROM teams ORDER BY id'),
     q<R>('SELECT team_id, name, role, reg, email, phone, college FROM members ORDER BY id'),
     q<R>('SELECT * FROM round1'),
     q<R>('SELECT code, title, pdf FROM tracks ORDER BY code'),
     q<R>('SELECT track, no, title, description, weight, kind FROM criteria ORDER BY track, no'),
-    q<R>('SELECT id, name, room, password, is_open FROM panels ORDER BY sort, id'),
+    q<R>('SELECT id, name, room, password, is_open, paused, hidden, note FROM panels ORDER BY sort, id'),
     q<R>('SELECT team_id, panel_id FROM panel_teams ORDER BY panel_id, position'),
     q<R>('SELECT team_id, label, url FROM links ORDER BY team_id, label'),
     q<R>('SELECT id, ts, panel_id, evaluator, team_id, c1, c2, c3, c4, c5, c6, total, remarks FROM scores ORDER BY ts, id'),
     q<R>('SELECT ts, panel_id, team_id, action, by_name FROM queue_events ORDER BY ts'),
+    q<R>("SELECT room, note FROM room_notes WHERE note <> ''"),
   ]);
   const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : new Date(String(v)).toISOString());
   return {
@@ -40,6 +41,7 @@ async function load(): Promise<Snapshot> {
     criteria: criteria.map((c) => ({ track: String(c.track), no: Number(c.no), title: String(c.title), desc: String(c.description), weight: Number(c.weight), kind: String(c.kind) })),
     panels: panels.map((p) => ({
       id: String(p.id), name: String(p.name), venue: String(p.room), password: String(p.password), open: Boolean(p.is_open),
+      paused: Boolean(p.paused), hidden: Boolean(p.hidden), note: String(p.note ?? ''),
       teams: queue.filter((x) => x.panel_id === p.id).map((x) => String(x.team_id)),
     })),
     links: links.map((l) => ({ teamId: String(l.team_id), label: String(l.label), url: String(l.url) })),
@@ -50,6 +52,7 @@ async function load(): Promise<Snapshot> {
     events: events.map((e) => ({
       ts: iso(e.ts), panel: String(e.panel_id), teamId: String(e.team_id), action: String(e.action) as QueueEvent['action'], by: String(e.by_name),
     })),
+    roomNotes: Object.fromEntries(roomNotes.map((r) => [String(r.room), String(r.note)])),
   };
 }
 

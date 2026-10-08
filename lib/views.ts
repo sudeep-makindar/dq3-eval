@@ -20,7 +20,7 @@ export function panelView(snap: Snapshot, panelId: string) {
   // queue order first (now, next, waiting, absent at the back), then no-shows, then finished teams
   const done = panel.teams.filter((id) => scored.has(id));
   return {
-    panel: { id: panel.id, name: panel.name, venue: panel.venue, open: panel.open },
+    panel: { id: panel.id, name: panel.name, venue: panel.venue, open: panel.open, paused: panel.paused, note: panel.note },
     current: q.current,
     done: q.done,
     total: q.total,
@@ -59,7 +59,7 @@ export function adminView(snap: Snapshot) {
     panels: snap.panels.map((p) => {
       const q = panelQueue(p, scored, snap.events);
       return {
-        id: p.id, name: p.name, room: p.venue, open: p.open, password: p.password, done: q.done, total: q.total,
+        id: p.id, name: p.name, room: p.venue, open: p.open, password: p.password, paused: p.paused, hidden: p.hidden, note: p.note, done: q.done, total: q.total,
         queue: p.teams.map((id) => ({
           id, name: teams.get(id)?.name ?? '?', track: teams.get(id)?.track ?? '', seat: teams.get(id)?.venue ?? '',
           status: q.status.get(id) ?? 'waiting', total: scored.get(id)?.total ?? null,
@@ -73,6 +73,7 @@ export function adminView(snap: Snapshot) {
     live: liveStats(snap, scored),
     sheet: scoreSheet(snap, scored),
     history: [...snap.scores].reverse(),
+    roomNotes: snap.roomNotes,
     criteria: Object.fromEntries(snap.tracks.map((t) => [t.code, snap.criteria.filter((c) => c.track === t.code).sort((a, b) => a.no - b.no)])),
   };
 }
@@ -83,13 +84,15 @@ export function boardView(snap: Snapshot, room: string) {
   const card = (id: string | null) =>
     id ? { id, name: teams.get(id)?.name ?? '', track: teams.get(id)?.track ?? '' } : null;
   const panels = snap.panels
-    .filter((p) => ROOM(p.venue) === room)
+    .filter((p) => ROOM(p.venue) === room && !p.hidden)
     .map((p) => {
       const q = panelQueue(p, scored, snap.events);
       return {
         id: p.id,
         name: p.name,
         open: p.open,
+        paused: p.paused,
+        note: p.note,
         current: card(q.current),
         next: card(q.next),
         done: q.done,
@@ -97,7 +100,7 @@ export function boardView(snap: Snapshot, room: string) {
       };
     });
   const venue = snap.panels.find((p) => ROOM(p.venue) === room)?.venue ?? `AB3 ${room}`;
-  return { venue, panels };
+  return { venue, panels, note: snap.roomNotes[venue] ?? '' };
 }
 
 type Scored = ReturnType<typeof latestScores>;
@@ -129,9 +132,9 @@ function liveStats(snap: Snapshot, scored: Scored) {
     panelsTotal: snap.panels.length,
     avgTotal: totals.length ? Math.round((totals.reduce((a, b) => a + b, 0) / totals.length) * 10) / 10 : null,
     lastScoredAt: snap.scores.length ? snap.scores[snap.scores.length - 1].ts : null,
-    perPanel: snap.panels.map((p) => {
+    perPanel: snap.panels.filter((p) => !p.hidden).map((p) => {
       const q = panelQueue(p, scored, snap.events);
-      return { id: p.id, name: p.name, room: p.venue, open: p.open, done: q.done, total: q.total, current: q.current };
+      return { id: p.id, name: p.name, room: p.venue, open: p.open, paused: p.paused, done: q.done, total: q.total, current: q.current };
     }),
     perTrack: group((t) => t.track),
     perRoom: group((t) => panelOf.get(t.id)?.venue ?? 'Not in a queue'),

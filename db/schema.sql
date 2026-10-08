@@ -52,7 +52,19 @@ CREATE TABLE IF NOT EXISTS panels (
   room     text NOT NULL,               -- "AB3 201"
   password text NOT NULL,
   is_open  boolean NOT NULL DEFAULT true,
-  sort     int NOT NULL DEFAULT 0
+  sort     int NOT NULL DEFAULT 0,
+  paused   boolean NOT NULL DEFAULT false,  -- break: board shows "Paused", queue kept
+  hidden   boolean NOT NULL DEFAULT false,  -- not on the board or Live stats
+  note     text NOT NULL DEFAULT ''         -- short message on the panel's board tile
+);
+ALTER TABLE panels ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT false;
+ALTER TABLE panels ADD COLUMN IF NOT EXISTS hidden boolean NOT NULL DEFAULT false;
+ALTER TABLE panels ADD COLUMN IF NOT EXISTS note text NOT NULL DEFAULT '';
+
+-- A message across one room's board ("Lunch till 2:30", …). room = the panel room text, e.g. "AB3 101".
+CREATE TABLE IF NOT EXISTS room_notes (
+  room text PRIMARY KEY,
+  note text NOT NULL DEFAULT ''
 );
 
 -- Queue: a team belongs to at most one panel (any room); position = presenting order.

@@ -8,7 +8,7 @@ import { weightedTotal } from '@/lib/score';
 import type { Criterion, Score, TeamStatus } from '@/lib/types';
 
 type QTeam = { id: string; name: string; track: string; seat: string; status: TeamStatus; total: number | null };
-type APanel = { id: string; name: string; room: string; open: boolean; password: string; done: number; total: number; queue: QTeam[] };
+type APanel = { id: string; name: string; room: string; open: boolean; password: string; paused: boolean; hidden: boolean; note: string; done: number; total: number; queue: QTeam[] };
 type Group = { key: string; done: number; total: number };
 type SheetRow = { id: string; name: string; track: string; panel: string; room: string; r1: number | null; score: Score | null; submissions: number };
 type State = {
@@ -19,12 +19,13 @@ type State = {
   stats: { scored: number; teams: number; submissions: number; links: number };
   live: {
     scored: number; teams: number; absentNow: number; openPanels: number; panelsTotal: number; avgTotal: number | null; lastScoredAt: string | null;
-    perPanel: { id: string; name: string; room: string; open: boolean; done: number; total: number; current: string | null }[];
+    perPanel: { id: string; name: string; room: string; open: boolean; paused: boolean; done: number; total: number; current: string | null }[];
     perTrack: Group[]; perRoom: Group[];
   };
   sheet: SheetRow[];
   history: Score[];
   criteria: Record<string, Criterion[]>;
+  roomNotes: Record<string, string>;
 };
 type Tab = 'live' | 'queues' | 'scores' | 'links';
 type Msg = { text: string; bad?: boolean };
@@ -137,12 +138,18 @@ export function Admin() {
         {tab === 'queues' && (
           <>
             <AddPanel rooms={rooms} busy={busy} onAdd={(name, room) => act('/api/admin/panels', { op: 'create', name, room }, 'Panel added')} />
+            <BulkBar label="All panels" panels={state.panels} busy={busy}
+              bulk={(patch, ok) => act('/api/admin/panels', { op: 'bulk', ...patch }, ok)} />
             {rooms.map((room) => {
               const panels = state.panels.filter((p) => p.room === room);
               if (!panels.length) return null;
               return (
                 <section key={room} className="space-y-3">
                   <h2 className="font-display text-3xl uppercase">{room} <span className="text-lg opacity-50">· board /board/{room.match(/(\d+)\s*$/)?.[1]}</span></h2>
+                  <BulkBar label={room} panels={panels} busy={busy}
+                    bulk={(patch, ok) => act('/api/admin/panels', { op: 'bulk', room, ...patch }, ok)}
+                    note={state.roomNotes[room] ?? ''}
+                    setNote={(note) => act('/api/admin/panels', { op: 'roomNote', room, note }, note ? `Board message set for ${room}` : `Board message cleared for ${room}`)} />
                   <div className="grid gap-5 xl:grid-cols-2">
                     {panels.map((p) => (
                       <PanelCard key={p.id} p={p} panels={state.panels} teams={state.teams} rooms={rooms} busy={busy}
@@ -215,7 +222,7 @@ function Live({ live }: { live: State['live'] }) {
               <li key={p.id} className={`grid grid-cols-[150px_1fr_auto] items-center gap-3 ${p.open ? '' : 'opacity-50'}`}>
                 <div>
                   <b>{p.name}</b>
-                  <div className="text-xs opacity-60">{p.room}{p.open ? '' : ' · closed'}</div>
+                  <div className="text-xs opacity-60">{p.room}{p.open ? '' : ' · closed'}{p.paused ? ' · ⏸ paused' : ''}</div>
                 </div>
                 <div className="space-y-1">
                   <Bar done={p.done} total={p.total} color="var(--color-blue)" />
@@ -311,6 +318,32 @@ function TeamTile({ t, index, count, panels, panelId, busy, marker, onMove, onSe
   );
 }
 
+/** Pause/resume and hide/show for a group of panels (all, or one room), plus that room's board message. */
+function BulkBar({ label, panels, busy, bulk, note, setNote }: {
+  label: string; panels: APanel[]; busy: boolean; bulk: (patch: { paused?: boolean; hidden?: boolean }, ok: string) => void;
+  note?: string; setNote?: (note: string) => void;
+}) {
+  const paused = panels.filter((p) => p.paused).length;
+  const hidden = panels.filter((p) => p.hidden).length;
+  const btn = 'nb-btn py-0.5 text-xs disabled:opacity-30';
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-[3px] border-ink bg-paper px-3 py-2 text-sm">
+      <b className="font-display uppercase">{label}</b>
+      <span className="text-xs opacity-70">{paused}/{panels.length} paused · {hidden} hidden</span>
+      <button disabled={busy || paused === panels.length} onClick={() => bulk({ paused: true }, `${label}: paused`)} className={`${btn} bg-mustard`}>⏸ Pause all</button>
+      <button disabled={busy || paused === 0} onClick={() => bulk({ paused: false }, `${label}: resumed`)} className={`${btn} bg-green text-white`}>▶ Resume all</button>
+      <button disabled={busy || hidden === panels.length} onClick={() => confirm(`Hide ${panels.length} panel(s) from the board${setNote ? ' in this room' : 's'}?`) && bulk({ hidden: true }, `${label}: hidden`)} className={`${btn} bg-paper`}>🙈 Hide all</button>
+      <button disabled={busy || hidden === 0} onClick={() => bulk({ hidden: false }, `${label}: shown`)} className={`${btn} bg-paper`}>👁 Show all</button>
+      {setNote && (
+        <input defaultValue={note} key={`rn-${note}`} maxLength={200} placeholder="📣 Message across this room's board (Enter to save, empty to clear)"
+          onBlur={(e) => e.target.value.trim() !== (note ?? '') && setNote(e.target.value.trim())}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          className="min-w-[220px] flex-1 border-2 border-ink bg-field px-2 py-0.5 text-sm outline-none" aria-label={`Board message for ${label}`} />
+      )}
+    </div>
+  );
+}
+
 function PanelCard(props: {
   p: APanel; panels: APanel[]; teams: State['teams']; rooms: string[]; busy: boolean;
   update: (patch: Record<string, unknown>, ok?: string) => void; remove: () => void;
@@ -338,22 +371,35 @@ function PanelCard(props: {
     setQueue(p.id, next, ids.includes(teamId) ? 'Queue updated' : `${teamId} moved to ${p.name}`);
   };
   return (
-    <div className={`nb-card ${p.open ? '' : 'opacity-70'}`}>
+    <div className={`nb-card ${p.open && !p.hidden ? '' : 'opacity-70'}`}>
       <div className="flex flex-wrap items-center gap-2 border-b-[3px] border-ink bg-ink px-3 py-2 text-paper">
         <span className="nb-chip border-paper">{p.id}</span>
         <input defaultValue={p.name} key={p.name} onBlur={(e) => e.target.value.trim() !== p.name && update({ name: e.target.value }, 'Renamed')}
           className="min-w-0 flex-1 border-2 border-paper/40 bg-transparent px-2 py-0.5 font-display text-xl uppercase outline-none focus:border-paper" aria-label="Panel name" />
+        {p.paused && <span className="nb-chip border-paper bg-mustard text-[#141414]">⏸ Paused</span>}
+        {p.hidden && <span className="nb-chip border-paper">Hidden</span>}
         <span className="font-display">{p.done}/{p.total} done</span>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-b-2 border-ink/20 px-3 py-2 text-sm">
         <button disabled={busy} onClick={() => update({ open: !p.open }, p.open ? 'Panel closed' : 'Panel opened')}
           className={`nb-btn py-0.5 text-xs text-white ${p.open ? 'bg-green' : 'bg-red'}`}>{p.open ? '● Open' : '○ Closed'}</button>
+        <button disabled={busy} onClick={() => update({ paused: !p.paused }, p.paused ? `${p.name} resumed` : `${p.name} paused`)}
+          className={`nb-btn py-0.5 text-xs ${p.paused ? 'bg-mustard' : 'bg-paper'}`} title="Break: the board shows Paused; the queue is kept">{p.paused ? '▶ Resume' : '⏸ Pause'}</button>
+        <button disabled={busy} onClick={() => update({ hidden: !p.hidden }, p.hidden ? `${p.name} shown on the board` : `${p.name} hidden from the board`)}
+          className={`nb-btn py-0.5 text-xs ${p.hidden ? 'bg-ink text-paper' : 'bg-paper'}`} title="Hide from the board and Live stats (evaluators can still log in)">{p.hidden ? '👁 Show' : '🙈 Hide'}</button>
         <select value={p.room} disabled={busy} onChange={(e) => update({ room: e.target.value }, `Moved to ${e.target.value}`)} className="border-2 border-ink bg-field px-1 py-0.5" aria-label="Room">
           {rooms.map((r) => <option key={r}>{r}</option>)}
         </select>
         <span className="ml-auto font-mono">🔑 {p.password}</span>
         <button disabled={busy} onClick={() => confirm('Generate a new password? The panel will need it to log in again.') && update({ password: '' }, 'New password set')} className="text-xs font-bold underline">new</button>
         <button disabled={busy} onClick={remove} className="text-xs font-bold text-red underline">delete</button>
+      </div>
+      <div className="flex items-center gap-2 border-b-2 border-ink/20 px-3 py-1.5">
+        <span className="text-xs font-bold">📣</span>
+        <input defaultValue={p.note} key={`note-${p.note}`} maxLength={140} placeholder="Message on this panel's board tile (Enter to save, empty to clear)"
+          onBlur={(e) => e.target.value.trim() !== p.note && update({ note: e.target.value }, e.target.value.trim() ? 'Panel message set' : 'Panel message cleared')}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          className="min-w-0 flex-1 border-2 border-ink/30 bg-field px-2 py-0.5 text-sm outline-none focus:border-ink" aria-label="Panel board message" />
       </div>
       <ol className={`grid min-h-16 grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2 p-3 ${over?.id === null ? 'bg-blue/15' : ''}`}
         onDragOver={(e) => { if (!isTeamDrag(e) || busy) return; e.preventDefault(); setOver({ id: null, side: 'after' }); }}

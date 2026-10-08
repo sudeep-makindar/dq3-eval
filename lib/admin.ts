@@ -21,7 +21,7 @@ export function createPanel(snap: Snapshot, input: { name?: string; room: string
   };
 }
 
-export function updatePanel(id: string, patch: { name?: string; room?: string; open?: boolean; password?: string }): Stmt[] {
+export function updatePanel(id: string, patch: { name?: string; room?: string; open?: boolean; password?: string; paused?: boolean; hidden?: boolean; note?: string }): Stmt[] {
   const sets: string[] = [];
   const params: unknown[] = [id];
   const add = (col: string, v: unknown) => { params.push(v); sets.push(`${col} = $${params.length}`); };
@@ -29,8 +29,28 @@ export function updatePanel(id: string, patch: { name?: string; room?: string; o
   if (patch.room !== undefined) add('room', patch.room.trim());
   if (patch.open !== undefined) add('is_open', !!patch.open);
   if (patch.password !== undefined) add('password', patch.password.trim() || newPassword());
+  if (patch.paused !== undefined) add('paused', !!patch.paused);
+  if (patch.hidden !== undefined) add('hidden', !!patch.hidden);
+  if (patch.note !== undefined) add('note', String(patch.note).trim().slice(0, 140));
   return sets.length ? [{ text: `UPDATE panels SET ${sets.join(', ')} WHERE id = $1`, params }] : [];
 }
+
+/** Pause/resume or hide/show every panel, or only the panels in one room. */
+export function bulkPanels(patch: { paused?: boolean; hidden?: boolean }, room?: string): Stmt[] {
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  if (patch.paused !== undefined) { params.push(!!patch.paused); sets.push(`paused = $${params.length}`); }
+  if (patch.hidden !== undefined) { params.push(!!patch.hidden); sets.push(`hidden = $${params.length}`); }
+  if (!sets.length) return [];
+  if (room) params.push(room);
+  return [{ text: `UPDATE panels SET ${sets.join(', ')}${room ? ` WHERE room = $${params.length}` : ''}`, params }];
+}
+
+/** A message across one room's board; empty clears it. */
+export const roomNote = (room: string, note: string): Stmt[] => [{
+  text: 'INSERT INTO room_notes (room, note) VALUES ($1, $2) ON CONFLICT (room) DO UPDATE SET note = EXCLUDED.note',
+  params: [room.trim(), note.trim().slice(0, 200)],
+}];
 
 /** Deleting a panel puts its teams back in the "not in any queue" pool. Scores are kept. */
 export const deletePanel = (id: string): Stmt[] => [{ text: 'DELETE FROM panels WHERE id = $1', params: [id] }];

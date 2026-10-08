@@ -5,8 +5,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { trackStyle } from '@/lib/tracks';
 
 type Card = { id: string; name: string; track: string } | null;
-type PanelQ = { id: string; name: string; open: boolean; current: Card; next: Card; done: number; total: number };
-type BoardData = { venue: string; panels: PanelQ[] };
+type PanelQ = { id: string; name: string; open: boolean; paused: boolean; note: string; current: Card; next: Card; done: number; total: number };
+type BoardData = { venue: string; panels: PanelQ[]; note: string };
 
 const POLL_MS = 3000;
 
@@ -53,10 +53,17 @@ export function Board({ room }: { room: string }) {
         </div>
       </header>
 
+      {data?.note && (
+        <div className="flex items-center gap-[1.5vh] border-[0.5vh] border-ink bg-mustard px-[2vh] py-[1vh] text-[#141414] shadow-[0.6vh_0.6vh_0_0_var(--color-shadow)]">
+          <span className="font-display text-[3.2vh] uppercase">📣</span>
+          <span className="font-display text-[3.6vh] uppercase leading-tight">{data.note}</span>
+        </div>
+      )}
+
       {!data ? (
         <div className="grid flex-1 place-items-center font-display text-[6vh] uppercase">Loading queue…</div>
       ) : count === 0 ? (
-        <div className="grid flex-1 place-items-center font-display text-[5vh] uppercase">No panels in this room</div>
+        <div className="grid flex-1 place-items-center font-display text-[5vh] uppercase">{data.note ? '' : 'No panels in this room'}</div>
       ) : (
         <section className={`mx-auto grid min-h-0 w-full flex-1 gap-[3vw] ${count === 1 ? 'max-w-[60vw]' : ''}`}
           style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
@@ -78,6 +85,13 @@ function PanelTile({ p, compact }: { p: PanelQ; compact: boolean }) {
 
       {!p.open ? (
         <div className="grid flex-1 place-items-center font-display text-[6vh] uppercase">Panel closed</div>
+      ) : p.paused ? (
+        <div className="flex flex-1 flex-col items-center justify-center gap-[2vh] p-[3vh] text-center">
+          <motion.span className="font-display text-[9vh] uppercase leading-none"
+            animate={{ opacity: [0.6, 1, 0.6] }} transition={{ duration: 2.4, repeat: Infinity }}>⏸ Paused</motion.span>
+          <span className="text-[3.4vh] font-bold leading-tight">{p.note || 'Back soon. Please stay nearby.'}</span>
+          {p.current && <span className="text-[2.6vh] opacity-70">Up first when we resume: <b>{p.current.id}</b> · {p.current.name}</span>}
+        </div>
       ) : (
         <div className="flex flex-1 flex-col gap-[2.2vh] p-[2.2vh]">
           {/* NOW PRESENTING */}
@@ -132,6 +146,9 @@ function PanelTile({ p, compact }: { p: PanelQ; compact: boolean }) {
             </AnimatePresence>
           </div>
         </div>
+      )}
+      {p.open && !p.paused && p.note && (
+        <div className="border-t-[0.6vh] border-ink bg-mustard px-[2.5vh] py-[1vh] text-[2.8vh] font-bold leading-tight text-[#141414]">📣 {p.note}</div>
       )}
     </div>
   );

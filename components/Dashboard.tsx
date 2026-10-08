@@ -11,7 +11,7 @@ import type { Criterion, Link, Member, Round1, Score, Team, TeamStatus, Track } 
 type QueueRow = { id: string; name: string; track: string; status: TeamStatus; total: number | null; absences: number };
 type PanelData = {
   evaluator: string;
-  panel: { id: string; name: string; venue: string; open: boolean };
+  panel: { id: string; name: string; venue: string; open: boolean; paused: boolean; note: string };
   current: string | null;
   done: number;
   total: number;
@@ -167,6 +167,13 @@ export function Dashboard() {
           <button onClick={logout} className="nb-btn bg-paper py-1 text-sm">Log out</button>
         </div>
       </header>
+      {(panel.panel.paused || panel.panel.note) && (
+        <div className={`border-b-[3px] border-ink px-4 py-2 text-sm font-bold ${panel.panel.paused ? 'bg-mustard text-[#141414]' : 'bg-blue text-white'}`}>
+          {panel.panel.paused && <span className="mr-2 font-display text-base uppercase">⏸ Panel paused by admin.</span>}
+          {panel.panel.note && <span>📣 {panel.panel.note}</span>}
+          {panel.panel.paused && !panel.panel.note && <span>The board shows &quot;Paused&quot;. You can still finish and submit scores.</span>}
+        </div>
+      )}
 
       <div className="grid min-h-0 flex-1 grid-cols-[230px_minmax(0,1fr)] gap-4 p-4">
         {/* sidebar */}
