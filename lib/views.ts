@@ -72,6 +72,7 @@ export function adminView(snap: Snapshot) {
     live: liveStats(snap, scored),
     sheet: scoreSheet(snap, scored),
     history: [...snap.scores].reverse(),
+    criteria: Object.fromEntries(snap.tracks.map((t) => [t.code, snap.criteria.filter((c) => c.track === t.code).sort((a, b) => a.no - b.no)])),
   };
 }
 

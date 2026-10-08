@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { Wordmark } from '@/components/Wordmark';
 import { ThemeToggle } from '@/components/ThemeToggle';
 
-const ROOMS = ['101', '201', '301', '401'];
+const ROOMS = ['001', '101', '201', '301'];
 
 export default function Home() {
   return (

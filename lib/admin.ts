@@ -120,10 +120,10 @@ export const deleteSubmission = (id: number): Stmt[] => [{ text: 'DELETE FROM sc
 export const clearTeamScores = (teamId: string): Stmt[] => [{ text: 'DELETE FROM scores WHERE team_id = $1', params: [teamId] }];
 
 /** Admin correction: a new submission that becomes the team's latest (history keeps the old ones). */
-export function adminScore(teamId: string, c: number[], remarks: string, panelId: string): Stmt[] {
+export function adminScore(teamId: string, c: number[], total: number, remarks: string, panelId: string): Stmt[] {
   return [{
     text: `INSERT INTO scores (ts, panel_id, evaluator, team_id, c1, c2, c3, c4, c5, c6, total, remarks)
            VALUES (now(), $1, 'ADMIN (correction)', $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-    params: [panelId, teamId, ...c, c.reduce((a, b) => a + b, 0), remarks],
+    params: [panelId, teamId, ...c, total, remarks],
   }];
 }

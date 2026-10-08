@@ -38,8 +38,12 @@ CREATE TABLE IF NOT EXISTS criteria (
   no          int  NOT NULL CHECK (no BETWEEN 1 AND 6),
   title       text NOT NULL,
   description text NOT NULL DEFAULT '',
+  weight      int  NOT NULL DEFAULT 0,   -- % of the 100-point Round 2 total
+  kind        text NOT NULL DEFAULT '',  -- 'Mandatory' / 'Bonus' / ''
   PRIMARY KEY (track, no)
 );
+ALTER TABLE criteria ADD COLUMN IF NOT EXISTS weight int NOT NULL DEFAULT 0;
+ALTER TABLE criteria ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT '';
 
 -- A panel sits in one room; admins can open/close, rename, re-room or delete it.
 CREATE TABLE IF NOT EXISTS panels (
@@ -74,12 +78,13 @@ CREATE TABLE IF NOT EXISTS scores (
   evaluator text NOT NULL,
   team_id   text NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
   c1 int NOT NULL, c2 int NOT NULL, c3 int NOT NULL, c4 int NOT NULL, c5 int NOT NULL, c6 int NOT NULL,
-  total     int NOT NULL,
+  total     numeric(5,1) NOT NULL,  -- weighted, out of 100
   remarks   text NOT NULL DEFAULT '',
   CHECK (c1 BETWEEN 0 AND 10 AND c2 BETWEEN 0 AND 10 AND c3 BETWEEN 0 AND 10
      AND c4 BETWEEN 0 AND 10 AND c5 BETWEEN 0 AND 10 AND c6 BETWEEN 0 AND 10)
 );
 CREATE INDEX IF NOT EXISTS scores_team ON scores(team_id, ts DESC);
+ALTER TABLE scores ALTER COLUMN total TYPE numeric(5,1);
 
 CREATE TABLE IF NOT EXISTS queue_events (
   id       serial PRIMARY KEY,

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Wordmark } from './Wordmark';
 import { ThemeToggle } from './ThemeToggle';
 import { trackStyle } from '@/lib/tracks';
-import type { Score, TeamStatus } from '@/lib/types';
+import { weightedTotal } from '@/lib/score';
+import type { Criterion, Score, TeamStatus } from '@/lib/types';
 
 type QTeam = { id: string; name: string; track: string; seat: string; status: TeamStatus; total: number | null };
 type APanel = { id: string; name: string; room: string; open: boolean; password: string; done: number; total: number; queue: QTeam[] };
@@ -23,6 +24,7 @@ type State = {
   };
   sheet: SheetRow[];
   history: Score[];
+  criteria: Record<string, Criterion[]>;
 };
 type Tab = 'live' | 'queues' | 'scores' | 'links';
 type Msg = { text: string; bad?: boolean };
@@ -187,7 +189,7 @@ function Live({ live }: { live: State['live'] }) {
     ['Remaining', String(live.teams - live.scored), 'bg-mustard'],
     ['Absent now', String(live.absentNow), 'bg-red text-white'],
     ['Panels open', `${live.openPanels}/${live.panelsTotal}`, 'bg-blue text-white'],
-    ['Average R2', live.avgTotal === null ? '–' : `${live.avgTotal}/60`, 'bg-paper'],
+    ['Average R2', live.avgTotal === null ? '–' : `${live.avgTotal}/100`, 'bg-paper'],
     ['Last score', live.lastScoredAt ? time(live.lastScoredAt) : '–', 'bg-paper'],
   ];
   return (
@@ -429,11 +431,11 @@ function Scores({ state, busy, act }: { state: State; busy: boolean; act: (url: 
             {rows.map((r) => (
               <FragmentRows key={r.id} r={r} open={open === r.id} toggle={() => setOpen(open === r.id ? null : r.id)}
                 history={history(r.id)} busy={busy} onEdit={() => setEditing(r)}
-                onRevert={() => r.score && confirm(`Delete ${r.id}'s latest submission (${r.score.total}/60 by ${r.score.evaluator})?${r.submissions > 1 ? ' The previous one becomes current.' : ' The team becomes unscored and returns to its queue.'}`) &&
+                onRevert={() => r.score && confirm(`Delete ${r.id}'s latest submission (${r.score.total}/100 by ${r.score.evaluator})?${r.submissions > 1 ? ' The previous one becomes current.' : ' The team becomes unscored and returns to its queue.'}`) &&
                   act('/api/admin/scores', { op: 'delete', id: r.score.id }, `${r.id}: latest submission removed`)}
                 onClear={() => confirm(`Remove ALL ${r.submissions} submission(s) for ${r.id}? The team becomes unscored and returns to its queue.`) &&
                   act('/api/admin/scores', { op: 'clear', teamId: r.id }, `${r.id}: all submissions removed`)}
-                onDeleteOne={(h) => confirm(`Delete this submission (${h.total}/60 by ${h.evaluator} at ${time(h.ts)})?`) &&
+                onDeleteOne={(h) => confirm(`Delete this submission (${h.total}/100 by ${h.evaluator} at ${time(h.ts)})?`) &&
                   act('/api/admin/scores', { op: 'delete', id: h.id }, 'Submission deleted')} />
             ))}
           </tbody>
@@ -441,9 +443,9 @@ function Scores({ state, busy, act }: { state: State; busy: boolean; act: (url: 
       </div>
 
       {editing && (
-        <EditScore row={editing} busy={busy} onClose={() => setEditing(null)}
+        <EditScore row={editing} criteria={state.criteria[editing.track] ?? []} busy={busy} onClose={() => setEditing(null)}
           onSave={async (c, remarks) => {
-            await act('/api/admin/scores', { op: 'set', teamId: editing.id, c, remarks }, `${editing.id} corrected to ${c.reduce((a, b) => a + b, 0)}/60`);
+            await act('/api/admin/scores', { op: 'set', teamId: editing.id, c, remarks }, `${editing.id} corrected to ${weightedTotal(c, state.criteria[editing.track]?.map((x) => x.weight) ?? [])}/100`);
             setEditing(null);
           }} />
       )}
@@ -494,7 +496,7 @@ function FragmentRows({ r, open, toggle, history, busy, onEdit, onRevert, onClea
   );
 }
 
-function EditScore({ row, busy, onClose, onSave }: { row: SheetRow; busy: boolean; onClose: () => void; onSave: (c: number[], remarks: string) => void }) {
+function EditScore({ row, criteria, busy, onClose, onSave }: { row: SheetRow; criteria: Criterion[]; busy: boolean; onClose: () => void; onSave: (c: number[], remarks: string) => void }) {
   const [marks, setMarks] = useState<(number | null)[]>(row.score ? row.score.c.slice(0, 6) : Array(6).fill(null));
   const [remarks, setRemarks] = useState(row.score?.remarks ?? '');
   const complete = marks.every((m) => m !== null);
@@ -505,7 +507,7 @@ function EditScore({ row, busy, onClose, onSave }: { row: SheetRow; busy: boolea
         <p className="text-sm">{row.name} · {row.track}. Saved as a new submission by &quot;ADMIN (correction)&quot;; earlier ones stay in the history.</p>
         {marks.map((m, i) => (
           <div key={i} className="flex items-center gap-2">
-            <span className="w-8 font-display">C{i + 1}</span>
+            <span className="w-24 truncate text-xs font-bold" title={criteria[i]?.title}>C{i + 1} · {criteria[i]?.weight ?? 0}%</span>
             <div className="grid flex-1 grid-cols-11 gap-1">
               {Array.from({ length: 11 }, (_, v) => (
                 <button key={v} onClick={() => setMarks(marks.map((x, j) => (j === i ? v : x)))}
@@ -516,7 +518,7 @@ function EditScore({ row, busy, onClose, onSave }: { row: SheetRow; busy: boolea
         ))}
         <input value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Reason / remarks" className="w-full border-2 border-ink bg-field px-2 py-1.5 text-sm" />
         <div className="flex items-center gap-3">
-          <span className="font-display text-3xl">{marks.reduce<number>((a, b) => a + (b ?? 0), 0)}<span className="text-base"> / 60</span></span>
+          <span className="font-display text-3xl">{weightedTotal(marks, criteria.map((x) => x.weight))}<span className="text-base"> / 100</span></span>
           <button onClick={onClose} className="nb-btn ml-auto bg-paper">Cancel</button>
           <button disabled={busy || !complete} onClick={() => onSave(marks as number[], remarks)} className="nb-btn bg-green text-white">Save</button>
         </div>

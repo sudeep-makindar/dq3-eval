@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Wordmark } from './Wordmark';
 import { ThemeToggle } from './ThemeToggle';
 import { drivePreview, trackStyle } from '@/lib/tracks';
+import { weightedTotal } from '@/lib/score';
 import type { Criterion, Link, Member, Round1, Score, Team, TeamStatus, Track } from '@/lib/types';
 
 type QueueRow = { id: string; name: string; track: string; status: TeamStatus; total: number | null };
@@ -110,8 +111,8 @@ export function Dashboard() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ teamId: team.team.id, c: marks, remarks }),
       });
-      const total = (marks as number[]).reduce((a, b) => a + b, 0);
-      setToast({ text: `Saved ${team.team.id} · ${total}/60` });
+      const total = weightedTotal(marks, team.criteria.map((c) => c.weight));
+      setToast({ text: `Saved ${team.team.id} · ${total}/100` });
       setConfirm(false);
       const p = await loadPanel();
       // move straight on to whoever is now presenting for this panel
@@ -145,7 +146,7 @@ export function Dashboard() {
 
   const shown = team && team.team.id === selected ? team : null; // null while the picked team loads
   const myRow = team ? panel.queue.find((q) => q.id === team.team.id) : undefined;
-  const total = marks.reduce<number>((a, b) => a + (b ?? 0), 0);
+  const total = weightedTotal(marks, team ? team.criteria.map((c) => c.weight) : []);
   const complete = marks.every((m) => m !== null);
 
   return (
@@ -239,11 +240,11 @@ export function Dashboard() {
             <ul className="space-y-1 text-sm">
               {team.criteria.map((c, i) => (
                 <li key={c.no} className="flex justify-between border-b border-ink/20 py-1">
-                  <span>C{c.no} · {c.title}</span><b>{marks[i]}</b>
+                  <span>C{c.no} · {c.title} ({c.weight}%)</span><b>{marks[i]}/10</b>
                 </li>
               ))}
             </ul>
-            <p className="font-display text-4xl">{total}<span className="text-xl"> / 60</span></p>
+            <p className="font-display text-4xl">{total}<span className="text-xl"> / 100</span></p>
             <div className="flex gap-3">
               <button onClick={() => setConfirm(false)} className="nb-btn flex-1 bg-paper">Back</button>
               <button onClick={submit} disabled={saving} className="nb-btn flex-1 bg-green text-white">{saving ? 'Saving…' : 'Confirm'}</button>
@@ -341,11 +342,11 @@ function ScoreCard(props: {
     <div className="nb-card">
       <div className="flex items-center justify-between border-b-[3px] border-ink bg-ink px-4 py-2 text-paper">
         <h3 className="font-display text-xl uppercase tracking-wide">Round 2 scoring</h3>
-        <span className="font-display text-3xl">{total}<span className="text-base"> / 60</span></span>
+        <span className="font-display text-3xl">{total}<span className="text-base"> / 100</span></span>
       </div>
       {team.score && (
         <p className="border-b-[3px] border-ink bg-sage/60 px-4 py-2 text-sm">
-          Submitted <b>{team.score.total}/60</b> by {team.score.evaluator} ({team.score.panel}) at{' '}
+          Submitted <b>{team.score.total}/100</b> by {team.score.evaluator} ({team.score.panel}) at{' '}
           {new Date(team.score.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Submitting again replaces it.
         </p>
       )}
@@ -355,6 +356,8 @@ function ScoreCard(props: {
             <div className="flex items-baseline gap-2">
               <span className="font-display text-lg">C{c.no}</span>
               <b className="flex-1">{c.title}</b>
+              {c.kind === 'Bonus' && <span className="nb-chip bg-mustard text-[10px]">Bonus</span>}
+              <span className="nb-chip bg-ink text-paper">{c.weight}%</span>
               <span className="font-display text-2xl">{marks[i] ?? '–'}</span>
             </div>
             <p className="text-xs text-ink/70">{c.desc}</p>

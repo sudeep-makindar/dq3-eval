@@ -1,6 +1,7 @@
 import { adminScore, clearTeamScores, deleteSubmission } from '@/lib/admin';
 import { getSnapshot, runWrites } from '@/lib/store';
 import { isAdmin } from '@/lib/session';
+import { trackWeights, weightedTotal } from '@/lib/score';
 
 /**
  * { op: 'delete', id }            remove one submission (team falls back to its previous one)
@@ -16,7 +17,8 @@ export async function POST(req: Request) {
     await runWrites(deleteSubmission(Number(body.id)));
     return Response.json({ ok: true });
   }
-  if (!snap.teams.some((t) => t.id === body.teamId)) return Response.json({ error: 'No such team' }, { status: 400 });
+  const team = snap.teams.find((t) => t.id === body.teamId);
+  if (!team) return Response.json({ error: 'No such team' }, { status: 400 });
   if (body.op === 'clear') {
     await runWrites(clearTeamScores(body.teamId));
     return Response.json({ ok: true });
@@ -27,7 +29,7 @@ export async function POST(req: Request) {
       return Response.json({ error: 'Give every criterion a mark from 0 to 10.' }, { status: 400 });
     }
     const panel = snap.panels.find((p) => p.teams.includes(body.teamId))?.id ?? 'ADMIN';
-    await runWrites(adminScore(body.teamId, c, String(body.remarks ?? '').slice(0, 1000), panel));
+    await runWrites(adminScore(body.teamId, c, weightedTotal(c, trackWeights(snap.criteria, team.track)), String(body.remarks ?? '').slice(0, 1000), panel));
     return Response.json({ ok: true });
   }
   return Response.json({ error: 'Bad op' }, { status: 400 });

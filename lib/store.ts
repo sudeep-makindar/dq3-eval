@@ -21,7 +21,7 @@ async function load(): Promise<Snapshot> {
     q<R>('SELECT team_id, name, role, reg, email, phone, college FROM members ORDER BY id'),
     q<R>('SELECT * FROM round1'),
     q<R>('SELECT code, title, pdf FROM tracks ORDER BY code'),
-    q<R>('SELECT track, no, title, description FROM criteria ORDER BY track, no'),
+    q<R>('SELECT track, no, title, description, weight, kind FROM criteria ORDER BY track, no'),
     q<R>('SELECT id, name, room, password, is_open FROM panels ORDER BY sort, id'),
     q<R>('SELECT team_id, panel_id FROM panel_teams ORDER BY panel_id, position'),
     q<R>('SELECT team_id, label, url FROM links ORDER BY team_id, label'),
@@ -37,7 +37,7 @@ async function load(): Promise<Snapshot> {
     })),
     r1: r1.map((r) => ({ teamId: String(r.team_id), c: [r.c1, r.c2, r.c3, r.c4, r.c5, r.c6].map(n), total: n(r.total), ppt: String(r.ppt ?? '') })),
     tracks: tracks.map((t) => ({ code: String(t.code), title: String(t.title), pdf: String(t.pdf) })),
-    criteria: criteria.map((c) => ({ track: String(c.track), no: Number(c.no), title: String(c.title), desc: String(c.description) })),
+    criteria: criteria.map((c) => ({ track: String(c.track), no: Number(c.no), title: String(c.title), desc: String(c.description), weight: Number(c.weight), kind: String(c.kind) })),
     panels: panels.map((p) => ({
       id: String(p.id), name: String(p.name), venue: String(p.room), password: String(p.password), open: Boolean(p.is_open),
       teams: queue.filter((x) => x.panel_id === p.id).map((x) => String(x.team_id)),
