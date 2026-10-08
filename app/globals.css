@@ -1,26 +1,44 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Data Quest 3.0 poster palette: cream paper, hard black ink, five loud colours */
+@theme {
+  --color-cream: #f2e8d6;
+  --color-paper: #fbf6ec;
+  --color-ink: #141414;
+  --color-red: #d2342a;
+  --color-mustard: #e39b26;
+  --color-green: #23703a;
+  --color-blue: #2457c5;
+  --color-sage: #a9b191;
+  --font-display: var(--font-anton), Impact, "Arial Narrow Bold", sans-serif;
+  --font-sans: var(--font-archivo), "Segoe UI", Roboto, Arial, sans-serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+html, body { background: var(--color-cream); color: var(--color-ink); }
+body { font-family: var(--font-sans); }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer components {
+  .nb-card { @apply bg-paper border-[3px] border-ink shadow-[6px_6px_0_0_var(--color-ink)]; }
+  .nb-btn {
+    @apply inline-flex items-center justify-center gap-2 border-[3px] border-ink px-4 py-2 font-display uppercase tracking-wide
+      shadow-[4px_4px_0_0_var(--color-ink)] transition-[transform,box-shadow] duration-100
+      hover:-translate-y-0.5 hover:shadow-[6px_6px_0_0_var(--color-ink)]
+      active:translate-x-1 active:translate-y-1 active:shadow-none disabled:opacity-40 disabled:pointer-events-none;
   }
+  .nb-label { @apply font-display uppercase tracking-[0.12em] text-sm; }
+  .nb-chip { @apply inline-flex items-center border-2 border-ink px-2 py-0.5 text-xs font-bold uppercase tracking-wider; }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* poster-style diagonal wedges behind full-screen views */
+.poster-bg {
+  background:
+    linear-gradient(115deg, var(--color-green) 0 9%, transparent 9.1%),
+    linear-gradient(245deg, var(--color-red) 0 8%, transparent 8.1%),
+    linear-gradient(65deg, var(--color-blue) 0 7%, transparent 7.1%),
+    linear-gradient(295deg, var(--color-mustard) 0 6%, transparent 6.1%),
+    var(--color-cream);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }

@@ -1,36 +1,48 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# dq3-eval: Data Quest 3.0 Round 2
 
-## Getting Started
+Evaluator dashboard, admin console and live LED queue boards for Data Quest 3.0, backed by **Neon Postgres**.
 
-First, run the development server:
+| URL | What it is |
+|---|---|
+| `/` | Hub: evaluator login, admin, board links |
+| `/evaluator` | Login: evaluator name, panel, panel password (open panels only) |
+| `/evaluator/dashboard` | One team on one screen: members, PPT, links, problem statement, Round 1 marks, Round 2 scoring |
+| `/admin` | Panels and queues: add / rename / open-close / re-room / delete panels; reorder, add, remove and move teams between panels in any room; import links; download scores |
+| `/board/101` … `/board/401` | Full-screen LED view per room: each panel's **Now presenting** and **Get ready** (public, team IDs and names only) |
+
+## How it works
+
+- **Database:** Neon Postgres (`db/schema.sql`). The app caches one read of everything for ~1.5 s, serves the last good copy while refreshing, and writes go straight to the database.
+- **Queue:** a panel's queue is its ordered list in `panel_teams`. A team is *done* once it has a Round 2 score. **Mark absent** (evaluator) moves it to the back; **Back in queue** returns it. A team is in at most one queue, in any room.
+- **Scores:** every Submit is a new row in `scores`; if a team is scored again, the newest row counts. Admin → **Scores CSV** gives one row per team; **All submissions** gives the full history.
+- **Links:** Admin → *Team links* takes a CSV whose first column is `Team ID` (`DQ3-034`, `34` and `dq3-34` all work) and whose other columns are link names (GitHub, Final PPT, …).
+
+## Setup
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run seed:build    # data/seed.json from inputs/ (teams, members, Round 1, criteria, default panels + passwords)
+npm run db:setup      # creates the tables and loads seed.json into DATABASE_URL
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+`.env.local`:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```
+DATABASE_URL=postgres://…neon.tech/neondb?sslmode=require   # or pglite://data/pglite for a local test database
+ADMIN_PASSWORD=…
+SESSION_SECRET=…        # any long random string
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`npm run db:setup` is safe to run again. It refreshes teams, members, Round 1, tracks and criteria, and keeps panels, queues, scores and links. `npm run db:setup -- --panels` resets panels and queues to the defaults.
 
-## Learn More
+## Deploy (Vercel)
 
-To learn more about Next.js, take a look at the following resources:
+1. Create the Neon project in **AWS Asia Pacific (Singapore)**. `vercel.json` pins the app's functions to Singapore (`sin1`) so they sit next to the database.
+2. Push to a **private** GitHub repo `dq3-eval`. `inputs/`, `data/` and `.env.local` are git-ignored because they contain participant details and secrets.
+3. Import it in Vercel as **dq3-eval** and set `DATABASE_URL`, `ADMIN_PASSWORD`, `SESSION_SECRET`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Event-day notes
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **PPT previews** are Google Drive embeds. They show only if the files are shared "Anyone with the link", or if the evaluator's browser is signed in to an account with access. *Open in new tab* always works for someone with access.
+- **Closing a panel** hides it from the evaluator login and greys it out on the board. Its queue is kept.
+- **Deleting a panel** moves its teams to *Not in any queue* on the admin page. Scores are kept.

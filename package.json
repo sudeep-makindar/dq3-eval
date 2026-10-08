@@ -1,19 +1,24 @@
 {
-  "name": "dq3-eval-tmp",
+  "name": "dq3-eval",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "seed:build": "node scripts/build-seed.mjs",
+    "db:setup": "node --experimental-strip-types --no-warnings scripts/db-setup.ts"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.0",
+    "framer-motion": "^14.0.0",
     "next": "16.4.0",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.5.8",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
