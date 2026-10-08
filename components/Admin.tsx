@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type DragEvent } from 'react';
 import { Wordmark } from './Wordmark';
 import { ThemeToggle } from './ThemeToggle';
 import { trackStyle } from '@/lib/tracks';
@@ -154,7 +154,8 @@ export function Admin() {
                 </section>
               );
             })}
-            <Unassigned state={state} busy={busy} setQueue={setQueue} />
+            <Unassigned state={state} busy={busy} setQueue={setQueue}
+              unassign={(teamId) => act('/api/admin/queue', { op: 'unassign', teamId }, `${teamId} taken out of its queue`)} />
           </>
         )}
 
@@ -263,19 +264,31 @@ function AddPanel({ rooms, busy, onAdd }: { rooms: string[]; busy: boolean; onAd
         <datalist id="rooms">{rooms.map((r) => <option key={r} value={r} />)}</datalist>
       </label>
       <button disabled={busy || !room.trim()} className="nb-btn bg-blue text-white">+ Add panel</button>
-      <p className="w-full text-xs opacity-60">A password is generated automatically. Add teams from its card or from &quot;Not in any queue&quot;.</p>
+      <p className="w-full text-xs opacity-60">A password is generated automatically. Drag team tiles to reorder them or move them to any panel; drop one on &quot;Not in any queue&quot; to take it out.</p>
     </form>
   );
 }
 
-function TeamTile({ t, index, count, panels, panelId, busy, onMove, onSend, onRemove }: {
-  t: QTeam; index: number; count: number; panels: APanel[]; panelId: string; busy: boolean;
+// Drag and drop: a dragged team carries its ID; panels and "Not in any queue" accept drops.
+const DRAG_TYPE = 'application/x-dq3-team';
+const dragStart = (id: string) => (e: DragEvent) => { e.dataTransfer.setData(DRAG_TYPE, id); e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; };
+const isTeamDrag = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_TYPE);
+
+function TeamTile({ t, index, count, panels, panelId, busy, marker, onMove, onSend, onRemove, onDragOver, onDrop }: {
+  t: QTeam; index: number; count: number; panels: APanel[]; panelId: string; busy: boolean; marker: 'before' | 'after' | null;
   onMove: (to: number) => void; onSend: (panel: APanel) => void; onRemove: () => void;
+  onDragOver: (side: 'before' | 'after') => void; onDrop: (side: 'before' | 'after', teamId: string) => void;
 }) {
+  const side = (e: DragEvent) => { const r = e.currentTarget.getBoundingClientRect(); return e.clientX < r.left + r.width / 2 ? 'before' : 'after'; };
   const s = trackStyle(t.track);
   const ring = t.status === 'current' ? 'outline outline-[3px] outline-red' : t.status === 'next' ? 'outline outline-[3px] outline-mustard' : '';
   return (
-    <li className={`relative flex flex-col border-[3px] border-ink bg-field ${t.status === 'done' || t.status === 'absent' ? 'opacity-55' : ''} ${ring}`}>
+    <li draggable={!busy} onDragStart={dragStart(t.id)}
+      onDragOver={(e) => { if (!isTeamDrag(e)) return; e.preventDefault(); e.stopPropagation(); onDragOver(side(e)); }}
+      onDrop={(e) => { const id = e.dataTransfer.getData(DRAG_TYPE); if (!id) return; e.preventDefault(); e.stopPropagation(); onDrop(side(e), id); }}
+      title="Drag to reorder, or onto another panel"
+      className={`relative flex cursor-grab flex-col border-[3px] border-ink bg-field active:cursor-grabbing ${t.status === 'done' || t.status === 'absent' ? 'opacity-55' : ''} ${ring}`}>
+      {marker && <span className={`pointer-events-none absolute inset-y-0 w-1.5 bg-blue ${marker === 'before' ? '-left-[7px]' : '-right-[7px]'}`} />}
       <div className="flex items-center justify-between px-1.5 pt-1 text-[10px] font-bold opacity-60">
         <span>#{index + 1}</span>
         {STATUS[t.status] && <span>{t.status === 'done' ? `✓ ${t.total}` : STATUS[t.status]}</span>}
@@ -306,11 +319,23 @@ function PanelCard(props: {
   const { p, panels, teams, rooms, busy, update, remove, setQueue } = props;
   const ids = p.queue.map((t) => t.id);
   const owner = new Map(panels.flatMap((x) => x.queue.map((t) => [t.id, x] as const)));
+  const [over, setOver] = useState<{ id: string | null; side: 'before' | 'after' } | null>(null);
   const move = (from: number, to: number) => {
     const next = [...ids];
     const [x] = next.splice(from, 1);
     next.splice(to, 0, x);
     setQueue(p.id, next);
+  };
+  /** Drop a team before/after another tile (or at the end when anchor is null). Works across panels and rooms. */
+  const dropTeam = (teamId: string, anchor: string | null, side: 'before' | 'after') => {
+    setOver(null);
+    const next = ids.filter((x) => x !== teamId);
+    let pos = anchor === null ? next.length : next.indexOf(anchor);
+    if (pos < 0) pos = ids.indexOf(teamId); // dropped on itself: stays put
+    else if (anchor !== null && side === 'after') pos++;
+    next.splice(pos, 0, teamId);
+    if (next.join() === ids.join()) return;
+    setQueue(p.id, next, ids.includes(teamId) ? 'Queue updated' : `${teamId} moved to ${p.name}`);
   };
   return (
     <div className={`nb-card ${p.open ? '' : 'opacity-70'}`}>
@@ -330,14 +355,20 @@ function PanelCard(props: {
         <button disabled={busy} onClick={() => confirm('Generate a new password? The panel will need it to log in again.') && update({ password: '' }, 'New password set')} className="text-xs font-bold underline">new</button>
         <button disabled={busy} onClick={remove} className="text-xs font-bold text-red underline">delete</button>
       </div>
-      <ol className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2 p-3">
+      <ol className={`grid min-h-16 grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2 p-3 ${over?.id === null ? 'bg-blue/15' : ''}`}
+        onDragOver={(e) => { if (!isTeamDrag(e) || busy) return; e.preventDefault(); setOver({ id: null, side: 'after' }); }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}
+        onDrop={(e) => { const id = e.dataTransfer.getData(DRAG_TYPE); if (!id) return; e.preventDefault(); dropTeam(id, null, 'after'); }}>
         {p.queue.map((t, i) => (
           <TeamTile key={t.id} t={t} index={i} count={ids.length} panels={panels} panelId={p.id} busy={busy}
+            marker={over?.id === t.id ? over.side : null}
+            onDragOver={(side) => !busy && (over?.id !== t.id || over.side !== side) && setOver({ id: t.id, side })}
+            onDrop={(side, id) => !busy && dropTeam(id, t.id, side)}
             onMove={(to) => move(i, to)}
             onSend={(target) => setQueue(target.id, [...target.queue.map((x) => x.id), t.id], `${t.id} moved to ${target.name}`)}
             onRemove={() => setQueue(p.id, ids.filter((x) => x !== t.id), `${t.id} removed`)} />
         ))}
-        {!p.queue.length && <li className="col-span-full py-2 text-sm opacity-50">No teams yet.</li>}
+        {!p.queue.length && <li className="col-span-full py-2 text-sm opacity-50">No teams yet. Drag teams here.</li>}
       </ol>
       <div className="border-t-2 border-ink/20 px-3 py-2">
         <select value="" disabled={busy} onChange={(e) => e.target.value && setQueue(p.id, [...ids, e.target.value], `${e.target.value} added`)}
@@ -352,13 +383,18 @@ function PanelCard(props: {
   );
 }
 
-function Unassigned({ state, busy, setQueue }: { state: State; busy: boolean; setQueue: (panelId: string, teams: string[], ok?: string) => void }) {
+function Unassigned({ state, busy, setQueue, unassign }: { state: State; busy: boolean; setQueue: (panelId: string, teams: string[], ok?: string) => void; unassign: (teamId: string) => void }) {
+  const [over, setOver] = useState(false);
+  const free = new Set(state.unassigned.map((t) => t.id));
   return (
-    <section className="nb-card">
+    <section className={`nb-card ${over ? 'bg-blue/15' : ''}`}
+      onDragOver={(e) => { if (!isTeamDrag(e) || busy) return; e.preventDefault(); setOver(true); }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
+      onDrop={(e) => { const id = e.dataTransfer.getData(DRAG_TYPE); setOver(false); if (!id || free.has(id)) return; e.preventDefault(); unassign(id); }}>
       <h2 className="nb-label border-b-[3px] border-ink px-4 py-2">Not in any queue · {state.unassigned.length}</h2>
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2 p-3">
         {state.unassigned.map((t) => (
-          <li key={t.id} className="border-[3px] border-ink bg-field p-1.5 text-sm">
+          <li key={t.id} draggable={!busy} onDragStart={dragStart(t.id)} className="cursor-grab border-[3px] border-ink bg-field p-1.5 text-sm active:cursor-grabbing">
             <div className="font-display text-xl leading-none">{t.id.slice(-3)}</div>
             <div className="truncate text-xs">{t.name}</div>
             <span className="my-1 inline-block border-2 border-ink px-1 text-[10px] font-bold" style={{ background: trackStyle(t.track).bg, color: trackStyle(t.track).fg }}>{t.track}</span>

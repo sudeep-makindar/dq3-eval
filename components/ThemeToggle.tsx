@@ -2,15 +2,15 @@
 
 import { useSyncExternalStore } from 'react';
 
-const read = () => (typeof document === 'undefined' ? 'dark' : document.documentElement.getAttribute('data-theme') || 'dark');
+const read = () => (typeof document === 'undefined' ? 'light' : document.documentElement.getAttribute('data-theme') || 'light');
 const listeners = new Set<() => void>();
 
-/** Dark ⇄ light, remembered per browser (default dark). */
+/** Dark ⇄ light, remembered per browser (default light). */
 export function ThemeToggle({ className = '' }: { className?: string }) {
   const theme = useSyncExternalStore(
     (cb) => { listeners.add(cb); return () => listeners.delete(cb); },
     read,
-    () => 'dark',
+    () => 'light',
   );
   const flip = () => {
     const next = theme === 'dark' ? 'light' : 'dark';

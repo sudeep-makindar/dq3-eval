@@ -12,9 +12,9 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" data-theme="dark" className={`${anton.variable} ${archivo.variable}`} suppressHydrationWarning>
+    <html lang="en" data-theme="light" className={`${anton.variable} ${archivo.variable}`} suppressHydrationWarning>
       <head>
-        {/* dark by default; a saved choice (theme toggle) is applied before first paint */}
+        {/* light by default; a saved choice (theme toggle) is applied before first paint */}
         <script dangerouslySetInnerHTML={{ __html: `(function(){try{var t=localStorage.getItem("dq3-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})()` }} />
       </head>
       <body className="min-h-screen antialiased">{children}</body>
