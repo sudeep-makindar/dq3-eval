@@ -1,0 +1,5 @@
+/data
+/inputs
+.env*
+.next
+node_modules
